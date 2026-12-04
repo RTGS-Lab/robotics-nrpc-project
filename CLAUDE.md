@@ -6,7 +6,7 @@ Master's thesis (Robotics): **Joint Estimation of Observer Reliability and Invas
 
 We are designing an agent-based simulation in `simulation/` for preliminary testing of the proposal's sub-questions SQ1 (estimating each worker's detection/false-positive rates without ground truth) and SQ3 (adaptive, reliability-aware survey planning).
 
-**Read `simulation/DESIGN.md` before continuing,** starting with its "Resume here" note. As of 2026-12-03, open questions Q6–Q13 (DESIGN.md §6) are waiting for the user's answers. It holds every decision made so far, the proposed architecture, data findings, and the open questions still waiting on the user. Update it as decisions are made (move items from "Open questions" to "Decisions", dated).
+**Read `simulation/DESIGN.md` before continuing,** starting with its "Resume here" note. As of 2026-12-04, all design questions are answered and `simulation/PLAN.md` (architecture + build plan) is waiting for the user's review, including its questions P1–P12. It holds every decision made so far, the proposed architecture, data findings, and the open questions still waiting on the user. Update it as decisions are made (move items from "Open questions" to "Decisions", dated).
 
 ## Working agreements
 

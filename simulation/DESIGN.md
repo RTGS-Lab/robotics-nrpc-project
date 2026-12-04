@@ -3,10 +3,9 @@
 Status: **design discussion in progress; no code written.** Started 2026-12-03.
 Keep this file current: when the user decides something, move it from §6 to §2 with the date.
 
-> **Resume here (as of end of session 1, 2026-12-03):** every question is resolved except **Q6–Q13** in §6, under "Original questions not yet answered". The user will answer them in a later session. Next steps:
-> 1. Go through Q6–Q13 with the user, asking follow-ups where needed.
-> 2. Record the answers in §2.
-> 3. Write a concrete architecture and step-by-step build plan (refining §3) for the user to review.
+> **Resume here (as of end of session 2, 2026-12-04):** all design questions so far are answered (§2.1–41). Claude wrote the concrete architecture and build plan in **`simulation/PLAN.md`** for the user to review. Its questions **P1–P12** (PLAN.md §7) are waiting for the user's answers. Next steps:
+> 1. Go through the user's review of PLAN.md and P1–P12; record decisions in §2 and update PLAN.md.
+> 2. When the user says the design phase is over, start with milestone M0.
 >
 > Still no code until the user says the design phase is over.
 
@@ -76,9 +75,64 @@ All decided 2026-12-03 unless noted.
 17. **Habitat table (L1):** accepted as proposed (table in §6 L1). It must be an **editable configuration file**, not values written into the code, so the user can change the habitat share and weight per `C_NUM` range, the `C_TEXT` keyword modifiers, and later add tables for other species.
 18. **Grid cell size:** belief map **30 m** default, ground truth **5–10 m**, both adjustable. Square grid; hexagons (e.g. H3) remain a possible future option. Sweeping 10/30/100 m is an experiment.
 
+Decided 2026-12-04 (session 2, answers to Q6–Q13):
+
+19. **Cost (Q6):** v1 measures cost in **time** only, since time stands in for money. **Money must be an optional add-on later.** Design the cost model so it returns several quantities (time now, money later) rather than one number. **Travel is a pluggable component.** v1 uses **straight-line** travel, and road-network travel must be possible later (what it needs: §6 Q6a). Where teams start each day is still open (Q6a).
+20. **Actions (Q7):** **survey only** in v1. **Treatment** must be possible to add later as an optional action type.
+21. **Time horizon (Q8):** v1 is **one season with daily steps**, surveying **April–November** (8 months). A workday is **8 hours including travel**, so survey time is less than 8 h. Hours per day, workdays per season and season dates are **adjustable settings** (true values unknown). Later versions must allow several seasons and other time steps. Calendar details still open (Q8a).
+22. **Species (Q9):** v1 models **common buckthorn** only. Species is a parameter, and several invasive species must be possible later. False positives have (at least) two causes: **native look-alikes** and **plain user error**. How to model look-alikes is still open (Q9a).
+23. **Ground truth (Q10):** **synthetic** in v1. No known real data source to calibrate against. It must be reasonable (neither almost none nor all of the county) but doesn't need to be precise. Target values still open (Q10a). Possible real sources for later: EDDMapS, MN Dept. of Agriculture, MN DNR, county and partner records.
+24. **Robot sensor (Q11):** the robot model isn't chosen yet, so every robot number is a placeholder. v1 treats its error rates as **known** (exact meaning still open, Q11a). **Battery and daily operating limit are adjustable** (true values unknown). Setup and transport time weren't answered: defaults proposed in Q11a.
+25. **Movement (Q12):** agents follow **actual paths** through their area. The **actual path can differ from the planned one** because of thick vegetation, steep slopes, stream crossings and similar obstacles. Detail still open (Q12a).
+26. **Tooling (Q13):** **Python**, designed to run on the **user's laptop**. (This dev machine: i7-13700H, 20 threads, 62 GB RAM, ~330 GB free; assumed to be that laptop, not yet confirmed.) The simulation must **transfer to real field data later**: real observations enter through the same observation interface (§3.4), and the planner's daily output must be exportable for real crews. The user asked where "MSI" came from: Claude inferred it from the proposal's umn.edu address (MSI is UMN's supercomputing institute). It appeared in no document or prompt and should have been labeled as a guess.
+
+Decided 2026-12-04 (session 2, answers to the first follow-ups):
+
+27. *(Superseded in part by §2.33: road routing is now the v1 default; this formula stays as the fallback.)* **v1 travel time (Q6a):** straight-line distance × **detour factor** (default 1.3) ÷ **average driving speed** (default 40 km/h), plus a fixed **park-and-walk-in time** per site (default 10 min). Workers **walk** between parcels closer than a threshold (default 500 m, 4 km/h). All settings. The user accepted this as "decent enough" for v1, after the caveats in Q6b. Realistic road travel (OpenStreetMap + routing) is a later option behind the same travel interface.
+28. **Calendar (Q8a):** **weekdays minus holidays** (~167 days, April–November). Hours per day, and how often crews actually go out, must be adjustable; worker availability (§2.32) covers "not everyone is out every day". Weather loss is an optional setting.
+29. **Robot parameters (Q11a):** all robot parameters are adjustable settings. Placeholder defaults: d_R = 0.90, f_R = 0.02, 90 min battery packs, 2 per day, 10 min swap, 15 min setup and teardown, 0.5 m/s survey speed, no access to open water or deep wetland. The **estimator knows the operating parameters** (battery, swap, setup, speed) **but not the detection and false-positive rates**. Whether it starts with a narrow prior or nothing at all is open (Q11b).
+30. **Movement (Q12a):** **path-based visits are the default**. The planned path inside a parcel is a set of parallel transects, **default spacing 20 m** for humans (setting).
+31. **Ground-truth prevalence (Q10a):** target ~20% of habitable 30 m cells occupied, solved for automatically, was not objected to. **Clump size was challenged** (see Q10b): the user has seen patches ~10 m wide, so a single 250 m scale is wrong.
+32. **Organizations and crews (Q14):** workers belong to **different organizations, each with its own depot and budget**. There is a **pool of workers larger than the number out on any day**. Defaults: **16 workers** across several organizations, **8 in the field per day**, **2 robots**. All counts adjustable. How the daily 8 are chosen, and what a budget means, is open (Q14a).
+
+Decided 2026-12-04 (session 2, answers to round 2):
+
+33. **Travel (Q6b): road routing with osmnx in v1**, if it's fast enough. Build the drivable road graph once from OpenStreetMap with `osmnx` (speeds from speed limits or road-type estimates), route on it, and multiply by a **traffic/stoplight factor** (setting, default 1.2; user suggested 1.1–1.2). Plus park-and-walk-in time (§2.27). **Condition:** it must not make the simulation slow. Plan for speed: the network is static, so travel times are computed once and cached to disk, not recomputed each day. Fast shortest-path code (`scipy.sparse.csgraph`, `igraph` or `pandana`) instead of pure `networkx` for many queries. Parcels snap to the nearest drivable node in v1 (real park entrances later). The straight-line formula of §2.27 remains a selectable fallback. Not yet timed.
+34. **Look-alikes (Q9b):** the look-alike layer is **off by default in v1, can be turned on**. Because it's made up and not grounded in real data, its habitat table must be **editable**, and the layer must be **removable** entirely.
+35. **Robot rates in the estimator (Q11b): no prior by default**: the robot starts as just another observer with unknown rates, because in reality nothing would be known about it at first. A setting lets the estimator **start with a guess** (a prior of adjustable width). Implications to remember:
+    - with no anchor, the estimator needs a mild, standard assumption to avoid flipping labels: observers are better than chance (d > f);
+    - the robot's value in v1 then comes from good rates, consistency and being sent to overlap with humans, not from being "characterized". Comparing no prior vs a bench-test prior is a natural experiment for the proposal's claim that a "characterized sensor serves as a reference".
+36. **Movement (Q12b):** **path mode** is what the user wants to run. Build it first and time it; add the fast no-path mode (described in §6 Q12b) only if path mode is too slow.
+37. **Organizations (Q14a):**
+    - **The planner chooses which workers go out each day** (simpler for v1). Availability set from outside (schedules) must be possible later as a setting.
+    - **Budget = worker-hours per organization per season.**
+    - **4 organizations** by default.
+    - **No jurisdiction limits in v1**: crews may survey anywhere. "Crews survey only their own organization's land" must be addable later.
+    - **Teams may mix organizations** (setting; can be restricted later).
+    - **Robots are kept at each organization's depot**, so humans never travel to collect one. Open details in Q14b.
+38. **Ground-truth patches (Q10b):** sizes must **range from small** (new growth, a few plants in a yard) **to large** (30 m+), and the **size distribution must be adjustable**. The user doesn't know typical values. Proposed method in Q10c.
+
+Decided 2026-12-04 (session 2, answers to round 3):
+
+39. **Ground truth is patch-based (Q10c), stored as vector polygons.** Each patch is a polygon (roughly round, irregular edge), not a raster.
+    - Patch centers are placed by a cluster point process whose density depends on habitat weight h and a broad-scale "infested area" field. Diameters come from an **adjustable distribution** (default lognormal, median ~8 m, 90th percentile ~35 m, cap ~300 m). The number of patches is solved for to hit the prevalence target.
+    - The patch list is the master truth. A raster at any cell size can be derived from it when needed, e.g. "30 m cell occupied if any patch overlaps it" for scoring the belief map. Path-mode detection queries which patches lie within sight of the actual path, using a spatial index (e.g. shapely's STRtree).
+    - Rough size estimate, unverified: ~1M habitable 30 m cells × 20% ≈ 200k occupied cells, so on the order of 10⁵ patches. Fine for shapely 2.
+    - The smooth random-field method stays as an alternative setting. **Later:** a density per patch.
+    - The user confirmed the two-scale idea (item 4 of their reply, read as accepting the explanation).
+40. **Organization details (Q14b):**
+    - **Robots are a shared pool,** available at whichever depot a team leaves from, with no pickup travel. Organization-owned robots must be possible later (setting).
+    - **Mixed teams:** each member drives from their own depot to the first site, and the team forms there.
+    - **Defaults:** 4 organizations × 4 workers = 16; 8 in the field per day; ~2,700 worker-hours per organization per season (equal split).
+    - **Depots:** placeholder points at the center of each of four public landowner groups' parcels (from the parcel data). Depot locations and count must be replaceable by a list from the user later.
+
+41. **Robot pre-season test (Q11c, 2026-12-04):** **no** pre-season test in v1. Keep the default of §2.35 (no prior on the robot's rates). A pre-season test (giving the estimator a starting guess) must remain an option for future versions. The proposal's phrase "characterized sensor serves as a reference" may need rewording later; not edited.
+
 ---
 
 ## 3. Proposed architecture (agreed in outline; details not yet confirmed)
+
+> **Superseded in detail by `simulation/PLAN.md` (2026-12-04 draft).** Item 1 below is out of date: the truth is now patch-based (§2.39). Kept for the record.
 
 The proposal's ρPOMDP tuple (S, A, Ω, T, O, ρ, b0, C, m) maps onto these components:
 
@@ -220,18 +274,106 @@ None at the moment. Cell size was confirmed 2026-12-03 (§2.18). Reasons recorde
 - **L4. Which MLCCS version?** *Decided (2026-12-03), see §2.15:* the original, with `C_NUM` as the class.
 - **L5. `.gitignore`.** *Resolved (2026-12-03):* the user replaced the entries with `/simulation/data`. `git check-ignore` confirms all data files are ignored.
 
-### Original questions not yet answered
-- **Q6. Cost model.** Does "cost to reach" mean travel only, or also on-site effort and robot setup? Is it money, time or both? Where do teams start each day (one depot, several county facilities, homes)? Road-network or straight-line travel? (Straight-line suggested for v1.)
-- **Q7. Objective.** Mostly decided (§2.11). Still open: is **treatment** an action in the simulation, or survey only?
-- **Q8. Time horizon.** A single season with daily steps, or several years with spread and management states? How many workdays per season and hours per day?
-- **Q9. Species.** One (buckthorn) or several? Model native look-alikes as the cause of false positives?
-- **Q10. Ground-truth realism.** Land cover is decided (MLCCS, §2.14). Still open: is there real data (county or partner records, EDDMapS, …) to calibrate prevalence and how clumped patches are?
-- **Q11. Robot sensor.** Are its detection rates known exactly, or a tight but uncertain estimate (as in the proposal)? What is its battery or daily operating limit? How long does setup and transport take?
-- **Q12. Movement detail.** Do agents follow actual paths inside parcels (partial cell coverage, realistic GPS logs; matters because truth is finer than the belief map)? Or is a visit abstract (hours of effort plus a coverage fraction)?
-- **Q13. Tooling and compute.** Python? Laptop or cluster (e.g. MSI)? Same interfaces for real field data later?
+### Original questions Q6–Q13
+*Answered 2026-12-04, see §2.19–26.* Follow-ups below.
+
+### Plan review questions P1–P12 (waiting for the user; full text in `PLAN.md` §7)
+Raised 2026-12-04. The user will review and answer them in a later session. Record answers here in §2 and update `PLAN.md`.
+- **P1** Python environment tool (`uv` recommended, or conda)
+- **P2** pilot area (Bloomington suggested; verify in parcel data)
+- **P3** default human error rates and GPS error
+- **P4** score the estimator against nominal or effective (measured) error rates
+- **P5** does the real phone app record explicit absences?
+- **P6** estimator method (variational Bayes + Gibbs check; no spatial smoothing in v1)
+- **P7** planner v1 (greedy, 300 candidates per day)
+- **P8** definition of the "current practice" baseline
+- **P9** searched-fraction threshold for a usable absence (50%)
+- **P10** share of land-cover polygons reclassified in the truth (10%)
+- **P11** merge stacked condo parcels into one access unit
+- **P12** add `/simulation/runs` to `.gitignore`
+
+### Follow-ups from session 2, round 4 (answered 2026-12-04; see §2.41)
+- **Q11c. What story does the thesis tell about the robot?** The user asked whether Claude was saying the robot should have a known detection rate. Claude's answer: no. Three options, all one setting (the width of the estimator's starting guess):
+  1. **Known exactly.** Not realistic, and not recommended: any error in the assumed rates silently biases every human's estimate.
+  2. **Pre-tested reference (narrow-to-moderate prior).** Before the season, the robot is run on a test plot where an expert has verified buckthorn presence, giving e.g. d_R ≈ 0.88 ± 0.05. This matches the proposal's "characterized sensor serves as a reference". It's realistic if a pre-season test is planned. Field accuracy will differ from the test plot, so the prior shouldn't be too narrow.
+  3. **Untested, independent observer (no prior; current default, §2.35).** Each observer's rates are learned from how observers agree and disagree where their surveys overlap. Here the robot helps because:
+     - it can be sent to overlap with every human;
+     - its rates are stable;
+     - its errors are likely **independent of the humans' errors**. The agreement-based method assumes errors are independent given the truth. Humans may share mistakes (e.g. all confuse the same look-alike, or all miss the same small seedlings), which biases the method. A robot with different sensing and different failure modes breaks that correlation.
+
+  - Why a robot rather than a human is the natural thing to pre-test: humans could be tested too, but their rates drift (fatigue, learning, season), so one test doesn't stay valid. A robot's rate is stable, so testing it once remains useful.
+  - The simulation supports both 2 and 3, and comparing them measures how much a pre-season test is worth, which is a useful thesis result. *Question:* will the real project include a pre-season test of the robot? If yes, option 2 should be the default, matching the proposal. If no, keep option 3 and consider rewording "characterized sensor" in the proposal. Claude has not edited the proposal.
+
+### Follow-ups from session 2, round 3 (answered 2026-12-04; see §2.39–40, and round 4 above)
+- **Q10c. Patch-based ground truth.** The user read the two-scale proposal (Q10b) as "patches ≥ 15 m, infestation probability uniform within 300 m cells". It isn't either: both are smooth fields with no blocks and no minimum size, and patch sizes come out indirectly from the scales. Because the user wants to **set the size distribution directly**, Claude proposes replacing the random-field method with an explicit **patch model** as the default (random field kept as an alternative setting):
+  1. **Where patches are:** patch centers are scattered with a density that depends on habitat weight h (§6 L1) and a broad-scale "infested area" field. Seeds cluster around parents (a *cluster point process*). That gives both infested areas and isolated small patches (yard plants, bird-dropped seeds).
+  2. **How big:** each patch draws a diameter from an **adjustable distribution**. Proposed default: lognormal, median ~8 m, 90th percentile ~35 m, capped at ~300 m. Shape roughly round with an irregular edge.
+  3. **How many:** the number of patches is solved for to hit the prevalence target (§2.31).
+  4. Later, each patch can carry a **density** (stems per m²) for density estimation.
+
+  A side benefit: the truth can be stored as a list of patches rather than a fine grid, so it doesn't depend on the 5–10 m truth cell size. Detection checks which patches lie within sight of the path. *Question:* adopt this as the default?
+- **Q14b. Organization details.**
+  1. **Robots:** with 2 robots and 4 organizations, do (a) 2 of the 4 organizations each own a robot, or (b) robots are a shared pool available at whichever depot a team leaves from (no pickup travel)? Proposed: (b) for v1, (a) as a setting.
+  2. **Mixed teams' start point:** members of a mixed team start at different depots. Proposed: each member drives from their own depot to the first site and the team forms on site; members still keep to the team distance rules (§2.9).
+  3. **Defaults:** 16 workers = 4 per organization. Budgets: 8 workers × 8 h × ~167 days ≈ 10,700 worker-hours a season in total; proposed ~2,700 per organization (equal split).
+  4. **Depot locations:** proposed placeholders = central points of four public landowner groups' parcels from the parcel data (e.g. county, a park district, a city, the state), which gives a realistic spread without needing addresses. Or the user picks four locations.
+
+### Follow-ups from session 2, round 2 (answered 2026-12-04; see §2.33–38)
+- **Q6b. How good is the v1 travel estimate? (answered in chat; optional check)** Published studies of US road networks typically find road distance ≈ 1.2–1.4 × straight-line, so 1.3 is a central value. The constant 40 km/h is the weaker part: short in-town trips average slower (signals, local streets, ~25–35 km/h), and long trips with freeway segments average faster (~55–70 km/h). So v1 overestimates long trips and underestimates short ones, perhaps by 20–40% at the extremes, but it mostly gets the ordering of near vs far right, which is what the planner needs. **Known bad case:** trips around Lake Minnetonka or across the Mississippi and Minnesota rivers, where the real detour is much larger than 1.3×. Possible cheap improvements, all optional: a distance-dependent speed; a one-time calibration of the two numbers against a sample of OpenStreetMap routes. *Question:* should Claude run that calibration check now (a throwaway script, not simulation code), or wait until coding starts?
+  - Facts given about tools (verify against current docs when building): `osmnx` downloads OpenStreetMap roads as a `networkx` graph **and** fills in speeds (from OSM `maxspeed` tags, or imputed per road type) and travel times, and computes shortest-time routes. So no separate speed source is needed, although speed limits ignore traffic and signals and run optimistic. Other routing tools: `networkx`/`igraph` (general graph routing), `pandana` (fast many-to-many travel times), and local routing engines OSRM and Valhalla (Python clients available; OSRM's "table" service gives travel-time matrices quickly), `r5py` (multimodal).
+- **Q9b. Look-alike map: where would it come from?** It would be **synthetic**, generated the same way as the buckthorn truth: a second habitat table (keyed on `C_NUM`) giving how likely native look-alikes are in each land-cover class (e.g. high in forest edges and shrub swamps for dogwoods; cherries and plums in woodland edges), plus its own random field, optionally correlated with buckthorn's (they share edge habitat). MLCCS doesn't name look-alike species: checked 2026-12-04, the only matching class is `C_NUM` 21211 "Fruit trees (apple, cherry, plum, etc)", 0.27 km². Real sources, for field use later rather than the simulation: GBIF/iNaturalist occurrence records (presence-only and biased toward where people walk), USFS Forest Inventory and Analysis plots (sparse), DNR native plant community data. *Question:* include the look-alike layer as an option (off by default), on by default, or postpone it?
+- **Q10b. Clump size.** The 250 m was a **correlation length**, not a patch size or a minimum: the distance over which the underlying "infestation tendency" stays similar. Actual patches are where the field crosses a threshold, so their sizes vary widely and many are smaller. But one scale can't produce both 10 m patches and large infested stands. Proposal: **two scales** added together, each a setting:
+  - a **fine scale** (default ~15 m) for individual patches;
+  - a **broad scale** (default ~300 m) for areas that are infested overall, such as a degraded woodlot.
+
+  At 5–10 m truth cells a 10 m patch is 1–4 cells, and it marks a 30 m belief cell as occupied. *Question for the user's field experience:* smallest, typical and largest patch sizes seen, and do patches cluster into infested areas? Claude can show sample maps for the user to judge once code exists.
+- **Q11b. What the estimator knows about robot detection.** "Not the detection rate" can mean either:
+  1. **narrow prior** (e.g. 0.90 ± 0.03 from bench testing) that surveys update; the robot is still the reference the proposal describes ("characterized sensor");
+  2. **no prior at all**: the robot is just another observer whose rates are learned like the humans'.
+
+  Recommendation: option 1 as default, with the prior's width as a setting, so option 2 is just "very wide" and can be an experiment (does the robot still help if nothing is known about it?). Without any anchor the estimator has to assume most observers are better than chance.
+- **Q12b. The fast "no-path" mode.** In this mode no route is simulated. For each visit, the simulation computes how much of the parcel's habitable area the worker could cover: time × walking speed × sight width (2 × sight radius), reduced by land-cover speed factors, capped at 100%. It then draws that fraction of the parcel's fine truth cells, randomly or as contiguous strips, and generates detections for those cells only. The output is "cells seen + effort" instead of a GPS track. It skips building transect geometry, clipping it to obstacles and tracing it across the grid, so it should be faster. But it loses things path mode captures: the shape of coverage, GPS error, and partial coverage of 30 m cells.
+  - "Keep it for large batches of runs": experiments repeat the whole season many times (e.g. 4 planners × 5 λ values × 3 cell sizes × 20 random seeds = 1,200 seasons). If path mode is slow, the fast mode would be used for those sweeps, after checking on a few settings that both modes give the same conclusions.
+  - **Recommendation:** build path mode first and time it. Path mode might be fast enough on this laptop (tracing lines over a grid is cheap with NumPy), in which case the fast mode isn't needed. Add it only if the timing says so. *Question:* agree?
+- **Q14a. Organizations, budgets and who works each day.**
+  1. **Who is out each day:** (a) availability is given from outside the planner (each worker has a schedule, e.g. random 2–3 days a week, or fixed rosters) and the planner uses whoever is available; or (b) the planner chooses which 8 go out, within budgets. Option (a) is more realistic; (b) lets the planner pick who goes for calibration (SQ1). A mix is possible: availability from outside, and the planner may leave available workers unused.
+  2. **Budget:** proposed = **worker-hours per season per organization** (cost is time in v1), optionally also a daily cap.
+  3. **How many organizations** by default? Proposed 3 (e.g. county, a park district, a city), with workers split among them.
+  4. **Jurisdiction:** may an organization's crew survey only its own or partner land (e.g. a park district crew only in its parks)? Proposed: no restriction in v1, as a setting.
+  5. **Mixed teams:** may workers from different organizations form a team together?
+  6. **Robots:** do they belong to a separate organization (e.g. the university lab) with its own depot, and does a human from any organization have to collect them there?
+
+### Follow-ups from session 2, round 1 (answered 2026-12-04; see §2.27–32 and round 2 above)
+- **Q6a. Travel and daily start points.**
+  - **What road-network travel would need (for later):** a road centerline dataset (OpenStreetMap through the `osmnx` package is the easiest: free, with road class and often speed limits; alternatives are MnDOT or Hennepin County street centerlines), speeds per road class, an **access point** per parcel (nearest road node or parking lot; parks usually have specific entrances), and a routing library (`networkx`/`igraph`, or a local routing engine such as OSRM). Only depot→parcel times (one shortest-path run per depot) and times between the day's narrowed candidates are needed, never all pairs.
+  - **Proposed v1 travel time:** straight-line distance × a **detour factor** (default 1.3; road distance is typically ~1.2–1.4× straight-line) ÷ average driving speed (default 40 km/h), plus a fixed **park-and-walk-in time** per site (default 10 min). Between nearby parcels (default within 500 m) workers walk (default 4 km/h, slower in dense cover) instead of driving. All are settings.
+  - **Daily start point, proposed:** a configurable list of **depots**. Each worker (and each robot) has a home depot; the workday starts and ends there, and the round trip counts toward the 8 h. Until real locations are known, options for placeholders:
+    1. a few hand-picked public facilities of likely partner organizations (e.g. a county public-works site, a park-district office), which the user checks;
+    2. derived from the parcel data: for each public owner category, a central point of its parcels (crude but needs no outside knowledge);
+    3. workers start from home: random points in residential parcels.
+
+    Recommendation: option 1 or 2 for v1. With straight-line travel, the number and spread of depots matter more than exact addresses. Where robots are stored (e.g. the lab) may differ from where crews start.
+- **Q8a. Workday calendar.** April 1–November 30 is 244 days, ~174 weekdays, ~167 after federal holidays. Proposed default: **weekdays minus holidays**. Optional settings, off by default: a random fraction of **weather-lost days** (e.g. 10%); per-worker availability (part-time or seasonal staff). Note for later: buckthorn is easiest to spot in early spring and late fall (it leafs out early and stays green after native shrubs drop their leaves), so date-dependent detection is a natural first "varying rates" extension. v1 keeps rates constant (§2.10).
+- **Q9a. How look-alikes enter the model.**
+  1. **Story only (proposed v1 default):** each worker's single false-positive rate f_i covers both causes. Matches §2.10 exactly.
+  2. **Look-alike layer (setting, off by default):** the true world gets a second synthetic map of native look-alike presence (e.g. chokecherry, black cherry, wild plum, dogwoods, native alder-leaved buckthorn; list to verify with MDA/DNR), also driven by MLCCS. Then false-positive chance in a cell = 1 − (1 − e_i)(1 − c_i·L), where e_i is the worker's plain-error rate, c_i their confusion rate and L look-alike presence. False positives then vary in space, so a constant-rate estimator is misspecified; that is the "misspecification" experiment in §1.
+  - The same layer could later affect the robot's classifier, and confusion also works the other way (real buckthorn dismissed as a native = a missed detection).
+- **Q10a. Ground-truth targets.** Proposed: set **prevalence as a target** and let the simulation solve for β0, rather than setting β0 directly. Proposed defaults, all settings: **~20% of habitable 30 m cells occupied** county-wide (much higher in high-h forest and woodland, near zero in turf and crops); clumping from Z with a **correlation length of ~250 m** and standard deviation 1. Sweeping prevalence and clump size would be an experiment.
+- **Q11a. Robot sensor: "known" and the defaults.**
+  - **Distribution:** a detection is a yes/no event, so its noise is **Bernoulli** with rates (d_R, f_R), not Gaussian. Gaussian is standard for continuous measurements, e.g. the robot's **position error** (which cell a detection is logged in), and that's where it fits here. If the robot's classifier gives a confidence score, the score could be modeled per class and thresholded into (d_R, f_R).
+  - **"Known exactly" vs "tight but uncertain":** both describe what the **estimator** believes about the robot. The simulated truth always has fixed true rates. *Known exactly:* the estimator plugs in fixed numbers and never updates them. If those numbers are slightly wrong, every human's estimate inherits the error, with no warning. *Tight but uncertain:* the estimator has a narrow prior (e.g. from bench tests, like "0.90 ± 0.01") that surveys can update. That's more honest about what pre-deployment testing (the proposal's "characterized sensor") gives you, and it carries the leftover uncertainty into the map.
+  - **Proposal:** one setting, the prior's tightness. "Known exactly" is its limit. Plus a separate setting for **mismatch** between the robot's true rates and what the estimator is told (a robustness experiment).
+  - **Placeholder defaults (all settings):** d_R = 0.90, f_R = 0.02; battery 90 min per pack (a typical published figure for commercial quadrupeds; verify for the chosen robot), 2 packs per day, 10 min swap; setup and teardown 15 min per deployment; no transport cost beyond its human's travel; survey speed 0.5 m/s; cannot enter open water or deep wetland (by MLCCS class).
+- **Q12a. Movement model.** An **"abstract" visit** means not simulating a path at all: "worker spends 2 h on parcel P and covers 60% of its area", with covered cells drawn at random. A **path-based** visit simulates the route itself. The user's answer points to path-based. Proposal:
+  - The **planner** picks parcels, order and time budget per team. Inside a parcel, the worker follows a **standard search pattern** (default: parallel transects, spacing e.g. 20 m for humans), which is the planned path.
+  - The **actual path** = planned path plus deviations: impassable areas (water, from MLCCS) skipped or rerouted; **speed reduced per land-cover class** (dense shrub, wetland); random wandering and straying (behavior component). Slope needs an elevation model (e.g. the state's LiDAR DEM), so that would be a later option.
+  - **Detection:** fine truth cells within a **sight radius** of the actual path (default 5 m, could depend on vegetation) get a detection chance d_i. Output: a GPS track with Gaussian noise (~5–15 m under canopy) plus reported detections with positions, the same shape as the phone-app data.
+  - Keep the **abstract mode** as a fast option for large parameter sweeps? (Proposed: yes, but path-based is the default.)
+- **Q14. Crew size (new).** How many human workers in v1 (proposed default 8), how many robots (proposed 2, max 5 per §2.9), and do workers belong to **different organizations** with their own depots and budgets (affects Q6a and SQ2 later)?
 
 ---
 
 ## 7. Discussion log
 
 - **2026-12-03, session 1:** read proposal; profiled both data files; agreed on scope, spatial units, team rules, error-rate approach, daily replanning, and reward (§2); proposed cell size, preprocessing, architecture; withdrew the suitability-as-prior idea; created this file and `CLAUDE.md`. Later the same day: A1 and C1 decided; MLCCS chosen and profiled; land-cover follow-ups L1–L3 raised. Then: L3 decided (data in `simulation/data/`); compared the two MLCCS versions; proposed the L1 habitat table and L2 options; raised L4 and L5. User rule recorded in `CLAUDE.md`: no `rm` on paths built from variables. Then: L2, L4, L5 decided (§2.14–16). Then: user deleted the analysis MLCCS copy and zipped the original as `mlccs-hennepin.zip`; L1 accepted (editable config) and cell size confirmed (§2.17–18). Still open: Q6–Q13.
+- **2026-12-04, session 2:** user answered Q6–Q13 (§2.19–26). Claude explained road-network requirements, Bernoulli vs Gaussian noise, known vs uncertain robot rates, and abstract vs path-based visits, and admitted the MSI mention was a guess. Raised follow-ups Q6a, Q8a, Q9a, Q10a, Q11a, Q12a and Q14. Later: user answered them (§2.27–32); Claude explained osmnx and routing tools, the accuracy of the v1 travel estimate, the source of a look-alike map, correlation length vs patch size, and the fast no-path mode. Raised Q6b, Q9b, Q10b, Q11b, Q12b and Q14a. Then: user answered them (§2.33–38): osmnx routing with a traffic factor; look-alikes off by default; no robot prior by default; path mode; planner picks the daily crew; 4 organizations. Claude corrected the user's reading of the two-scale clumping and proposed a patch-based truth model (Q10c). Raised Q10c and Q14b. Then: user accepted the patch-based truth (stored as vector polygons) and the Q14b defaults (§2.39–40). Claude explained the robot's role with and without a prior (independent errors, stable rates) and raised Q11c. Then: user chose no pre-season test for v1 (§2.41). Claude wrote `simulation/PLAN.md` (architecture + build plan, questions P1–P12).
