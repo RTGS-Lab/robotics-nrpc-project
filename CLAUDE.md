@@ -2,15 +2,15 @@
 
 Master's thesis (Robotics): **Joint Estimation of Observer Reliability and Invasive Species Distributions for Human–Robot Biomonitoring**. Study area: Hennepin County, MN. The proposal (`reports/proposal/main.tex`, diagram `project-statement-diagram.png`) is expected to change over the coming months.
 
-## Current phase: simulation design (no code yet)
+## Current phase: design finished, build not started
 
 We are designing an agent-based simulation in `simulation/` for preliminary testing of the proposal's sub-questions SQ1 (estimating each worker's detection/false-positive rates without ground truth) and SQ3 (adaptive, reliability-aware survey planning).
 
-**Read `simulation/DESIGN.md` before continuing,** starting with its "Resume here" note. As of 2026-12-04, all design questions are answered and `simulation/PLAN.md` (architecture + build plan) is waiting for the user's review, including its questions P1–P12. It holds every decision made so far, the proposed architecture, data findings, and the open questions still waiting on the user. Update it as decisions are made (move items from "Open questions" to "Decisions", dated).
+**Read `simulation/DESIGN.md` before continuing,** starting with its "Resume here" note. The user ended the design phase on 2026-12-06 ("for now": it may be revisited). Every question is answered, including the review of `simulation/PLAN.md` (architecture + build plan, P1–P16), which is the plan to build from. The next step is milestone M0, **but only when the user says to start**. DESIGN.md holds every decision made so far, data findings and the history of questions. Update it as decisions are made (move items from "Open questions" to "Decisions", dated).
 
 ## Working agreements
 
-- **Do not write code until the user says the design phase is over.**
+- **Do not start a milestone (or write simulation code) until the user says to.** Work through the milestones in PLAN.md §5 in order; each ends with something the user looks at before the next one starts.
 - **Ask, don't assume.** When something is unclear, ask. Proposing a default with reasoning is welcome, but the user confirms it.
 - **Flexibility is a standing requirement.** Almost every decision came with "keep it configurable for the future" (observer types, spatial units, candidate filters, team rules, fixed vs. varying error rates, vicinity limits). Prefer parameters and pluggable components over hard-coded choices.
 - Commit or push only when asked.

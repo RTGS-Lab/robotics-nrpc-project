@@ -1,6 +1,6 @@
 # Simulation architecture and build plan (draft for review)
 
-Status: **draft, 2026-12-04, waiting for the user's review.** It refines `DESIGN.md` §3 using every decision in `DESIGN.md` §2 (cited as §2.N). Anything here that isn't in §2 is a **proposal**, and the questions for the user are collected in §7 (P1–P12). No code until the user ends the design phase.
+Status: **draft, 2026-12-04; partly reviewed 2026-12-06** (P1–P16 all decided, see DESIGN §2.42–59). **Design phase ended 2026-12-06; this is the plan to build from.** Start milestones only when the user says to. It refines `DESIGN.md` §3 using every decision in `DESIGN.md` §2 (cited as §2.N). Anything here that isn't in §2 is a **proposal**, and the questions for the user are collected in §7 (P1–P12). No code until the user ends the design phase.
 
 ---
 
@@ -42,7 +42,8 @@ simulation/
   src/nrpc_sim/           the package (modules in §3)
   tests/
   data/                   gitignored: raw inputs + data/derived/ from preprocessing
-  runs/                   outputs, one folder per run (proposed gitignored, P12)
+  runs/                   outputs, one folder per run (gitignored)
+  results/                small summaries worth keeping in git (metrics, figures, configs)
 ```
 
 ---
@@ -119,26 +120,26 @@ A timing check here decides whether the fast no-path mode is needed (§2.36).
 | Table | Columns |
 |---|---|
 | observers | observer_id, type (human/robot), organization |
-| visits | visit_id, observer_id, date, start, end, access_unit |
+| visits | visit_id, observer_id, date, start, end, access_unit, species_searched, search_complete (bool; the explicit absence entry) |
 | track | visit_id, time, x, y, gps_accuracy |
-| reports | visit_id, time, x, y, species, present (bool), [confidence] |
+| reports | visit_id, time, x, y, species, present (bool), [size_class], [confidence] |
 
-Absence is **implied by the track**: searched with no report. Whether the real app also records explicit absences is **P5**. Real data enters through an adapter that fills these same tables.
+Absence comes from two sources: **explicit absence records** (`present = false`; the real app records them, DESIGN §2.45) and absence **implied by the track** (searched with no report). The simulated field output produces both, so the estimator is tested on the same kind of data the app will deliver. An explicit absence is **one entry per visit per species** ("searched this site for this species, nothing else found"); the track defines the area searched (DESIGN §2.55). Point and drawn-area absences are allowed by the format for later. Real data enters through an adapter that fills these same tables.
 
 ### 3.8 `estimator`: joint belief + observer reliability
-- **Turning records into cell observations:** for each (observer, belief cell, visit):
-  - y = 1 if any report falls in the cell;
-  - y = 0 if the searched fraction of the cell's habitable area is ≥ 50% (setting) with no report;
-  - otherwise the visit is ignored for that cell.
+- **Turning records into cell observations (DESIGN §2.52):** for each (observer, belief cell, visit):
+  - coverage a = fraction of the cell searched, relative to a full survey at the protocol transect spacing (capped at 1);
+  - visits with a below the minimum (default 10%, setting) are ignored for that cell;
+  - y = 1 if any report falls in the cell, otherwise y = 0.
 
-  Searched fraction = area within sight radius of the track ÷ habitable area.
 - **Model:**
   - Each cell c has hidden presence z_c. Its prior odds are logit ψ_c = β0 + Σ_k β_k × (share of land-cover class k in c). β is **learned**, not taken from the true table (§2.16 option 2).
-  - Each observer i has detection rate d_i and false-positive rate f_i: P(y=1 | z=1) = d_i and P(y=1 | z=0) = f_i.
+  - Each observer i has detection rate d_i and false-positive rate f_i: P(y=1 | z=1) = d_i × a and P(y=1 | z=0) = f_i × a.
   - Beta priors on d_i, f_i: nearly flat by default, robot included (§2.35), with a setting for a starting guess.
   - Constraint d_i > f_i (better than chance, §2.35).
 - **Inference (proposed, P6):** **variational Bayes**, a fast, deterministic approximation. In this model it gives a Beta posterior for every d_i and f_i directly, and the reward needs exactly those (reliability uncertainty, §2.11). It runs in seconds per day over ~1M cells with NumPy, warm-started from yesterday's result. A slower **Gibbs sampler** (a sampling method that's slower but more exact) on small areas serves as a correctness check.
-- **Belief map** = posterior P(z_c = 1). In v1, cells are independent given land cover: a survey informs unsurveyed cells only through the learned β, not through being nearby. Spatial smoothing is a later option (P6).
+- **Spatial smoothing (required in v1, DESIGN §2.51):** the prior odds gain a spatially correlated term, so surveys inform nearby unsurveyed cells. Method (DESIGN §2.56): a hidden infestation level per 150 m block (5 × 5 cells), correlated with neighbouring blocks (a Gaussian Markov random field); the cell's prior odds = land-cover term + its block's level. Pluggable, with "independent cells" kept as a switchable option for comparison.
+- **Belief map** = posterior P(z_c = 1).
 
 ### 3.9 `planner`: daily plan
 1. **Filters:** none in v1 (§2.4).
@@ -146,8 +147,8 @@ Absence is **implied by the track**: searched with no report. Whether the real a
 3. **Crew selection and team formation:** choose 8 of 16 workers within organization budgets (§2.37), and attach robots (≤ 2 per human, ≤ pool size). Mixed-organization teams are allowed; members drive from their own depots (§2.40). Greedy: add the worker or robot that adds the most reward.
 4. **Routing:** greedy insertion, a standard heuristic for this "collect the most reward within a time limit" routing problem (the orienteering problem). Each team's day must fit 8 h including travel; robot battery limits apply.
 5. **Reward** (§2.11):
-   - expected reduction in priority-weighted belief uncertainty (entropy) over the cells the visit would search;
-   - plus λ × expected reduction in the variance of the observers' (d, f) posteriors.
+   - expected information gained about the map, in bits (entropy reduction), priority-weighted, over the cells the visit would search and the cells it informs through the block field;
+   - plus λ × expected information gained about the observers' (d, f), also in bits (DESIGN §2.57).
 
    Priority comes from suitability only (§2.13).
 
@@ -166,7 +167,7 @@ Each day:
 Written to `runs/<id>/` as Parquet, together with a copy of the full config and the git commit hash.
 
 ### 3.12 `experiments`
-A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs seasons in parallel across the laptop's cores.
+A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs seasons in parallel across the laptop's cores, or as independent jobs on a cluster for large sweeps (DESIGN §2.53). Outputs: full data to `runs/` (gitignored; what is saved is a setting), summaries to tracked `results/`.
 
 ---
 
@@ -187,7 +188,8 @@ A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs 
 | transect spacing / sight radius / survey speed | 20 m / 5 m / 0.5 m/s | §2.30, proposed |
 | robot | d 0.90, f 0.02, 2 × 90 min, 10 min swap, 15 min setup | §2.29 |
 | team rules | ≤ 2 robots per human, robot ≤ 500 m from its human, team within 1–2 km | §2.9 |
-| reward | priority-weighted entropy + λ × reliability variance | §2.11 |
+| reward | priority-weighted map information + λ × reliability information (both in bits) | §2.11, §2.57 |
+| spatial smoothing | infestation level per 150 m block, correlated with neighbours | §2.56 |
 | estimator prior on robot | none (flat) | §2.35 |
 | look-alikes | off | §2.34 |
 
@@ -230,15 +232,14 @@ Each milestone ends with something the user can look at. Pilot area first (P2), 
 
 ## 7. Questions for the user
 
-- **P1. Python environment tool:** `uv` (fast; geospatial packages now ship as ready-made wheels) or conda (conda-forge)? Recommendation: `uv`.
-- **P2. Pilot area:** a sub-area with natural areas of several owners plus residential land. Suggestion: **Bloomington**, if Claude's recollection holds: it would contain a Three Rivers park reserve (Hyland Lake), part of the Minnesota Valley National Wildlife Refuge, city parks and suburbs. To be verified in the parcel data. Or the user picks.
-- **P3. Human error-rate defaults:** d_i averaging 0.75 (range ~0.55–0.90) and f_i averaging 0.05 (~0.01–0.12) across 16 workers? Robot GPS error 3 m vs humans 8 m?
-- **P4. What "true rate" the estimator is scored against.** In the simulated field, detection happens per patch the path passes, while the estimator works per 30 m cell. A cell with three patches is easier to detect than one with a single small patch. Proposal: report two truths. The **nominal** d_i, f_i are the settings. The **effective** cell-level rates are measured from the simulation itself, as the fraction of searched occupied cells each observer actually reported, which is possible because the truth is known. The estimator is judged mainly against the effective rates.
-- **P5. Absences in the real app:** does the phone app record explicit "searched here, none found" entries, or only presence reports plus the GPS track? This decides how the real-data adapter works.
-- **P6. Estimator method:** variational Bayes as the main method, with a Gibbs sampler as a check? Cells independent given land cover in v1, spatial smoothing later?
-- **P7. Planner v1:** greedy crew selection + greedy routing over 300 candidates per day, with exact optimization (mixed-integer programming) later?
-- **P8. "Current practice" baseline:** how do crews choose where to survey today? For example: each organization works through its own high-priority sites in a fixed rotation, never revisiting within the season?
-- **P9. Searched-fraction threshold:** count a cell as surveyed (a usable "absent") only if ≥ 50% of its habitable area was within sight?
-- **P10. Reclassified land cover:** is 10% of MLCCS polygons changed in the truth a reasonable default?
-- **P11. Stacked condo parcels:** merge identical geometries into one access unit, as proposed?
-- **P12. Outputs:** add `/simulation/runs` to `.gitignore`? Claude won't edit `.gitignore` without a yes.
+**Decided 2026-12-06** (details in DESIGN §2.42–49): P1 `uv`; P2 Bloomington (verified in the parcel data); P3 defaults accepted, all changeable; P5 the app records explicit absences; P8 placeholder rotation baseline accepted (user has no real site lists); P10 10%; P11 merge; P12 `/simulation/runs` is now gitignored (by the user), size question open.
+
+**Also decided 2026-12-06:** P4 nominal + effective rates; P6 variational Bayes + Gibbs check, **spatial smoothing in v1**; P9 coverage weighting; P12 `runs/` ignored, `results/` tracked, save options, cluster later.
+
+**Also decided 2026-12-06:** P7 greedy + ~300 candidates, one day at a time (DESIGN §2.54); P13 one absence entry per visit per species (§2.55).
+
+**Also decided 2026-12-06:** P14 option (b), 150 m blocks (DESIGN §2.56); P15 both reward terms in bits (§2.57); the user's group designs the phone app (§2.58).
+
+**Also decided 2026-12-06:** P16 optional coarse size class on detections, recorded but unused by the v1 estimator (DESIGN §2.59).
+
+**Still open:** none. The record format is the draft data spec for the group's phone app and will change over time.
