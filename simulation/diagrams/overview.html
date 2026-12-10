@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulation design overview</title>
+<meta name="claude:search" content="An illustrated overview of a proposed agent-based simulation for testing invasive-species survey planning with human crews and robots. Diagrams show the daily plan, survey and estimate loop, how one survey visit is simulated, how worker reliability is estimated without ground truth, and the experiments and build plan. Reads like a technical design brief or system architecture document.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical design brief for advisors and collaborators, calm and exact
+   IDEA the proposal's own system diagram, extended into the simulation's engineering drawings
+   PICTURE the daily loop with the information boundary between simulated truth and the method
+   COLOUR white ground, ink; proposal colours: purple research, green people, orange robot, grey dashed world
+   TYPE IBM Plex Sans throughout, weights for hierarchy
+   LAYOUT title and lede across the top, big loop diagram beneath; sections stack, text beside its figure */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#121318);--ink:light-dark(#17171c,#e9e9ef);--mute:light-dark(#55555f,#a6a6b2);--line:light-dark(#dcdce2,#33343c);
+--pur:light-dark(#5a50c8,#a39cf2);--purbg:light-dark(#f1f0fc,#1e1c36);
+--grn:light-dark(#3d8a50,#7cc48d);--grnbg:light-dark(#e9f4ec,#15291b);
+--org:light-dark(#c4831f,#e5b260);--orgbg:light-dark(#fcf1df,#33260f);
+--wld:light-dark(#8f8f97,#7b7b86);--wldbg:light-dark(#f4f4f5,#1b1c21);
+--plant:light-dark(#2e6b2c,#76b971);--water:light-dark(#bcd9ef,#1f3a52);--red:light-dark(#c1121f,#ff6b6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.08;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance;max-width:22ch}
+h2{font-size:clamp(24px,2.6vw,30px);line-height:1.15;letter-spacing:-.01em;margin:0 0 12px;text-wrap:balance}
+h3{font-size:18px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lede{font-size:19px;max-width:62ch}
+.note{font-size:14px;color:var(--mute);border-left:3px solid var(--wld);padding-left:12px;max-width:70ch}
+.top{border-top:6px solid var(--pur)}
+.nav{display:flex;flex-wrap:wrap;gap:6px 18px;padding-block:12px;border-block:1px solid var(--line);font-size:15px;position:sticky;top:0;background:var(--bg);z-index:2}
+.nav .wrap{width:100%}
+.nav a{color:var(--ink);text-decoration:none;padding:6px 0}
+.nav a:hover,.nav a:focus-visible{color:var(--pur);text-decoration:underline}
+section{border-top:1px solid var(--line)}
+.scroll{overflow-x:auto}
+figure{margin:18px 0 0}
+figcaption{font-size:14.5px;color:var(--mute);margin-top:10px;max-width:80ch}
+.dg{display:block;width:100%;height:auto;color:var(--ink)}
+.dg text{font-family:inherit}
+.dg .t{font-size:17px;font-weight:600;fill:var(--ink)}
+.dg .d{font-size:14px;fill:var(--mute)}
+.dg .tag{font-size:13px;fill:var(--mute)}
+.dg .sq{font-size:14px;font-weight:700;fill:var(--pur)}
+.dg .big{font-size:28px;font-weight:700;fill:var(--ink)}
+.dg .zl{font-size:15px;font-weight:600;fill:var(--ink)}
+.dg .lab{font-size:13.5px;font-style:italic;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.dg .lw{stroke:var(--wldbg)}
+.dg .lp{stroke:var(--purbg)}
+.dg .ar{fill:none;stroke:var(--ink);stroke-width:1.6}
+.b-wld{fill:var(--bg);stroke:var(--wld);stroke-width:1.5;stroke-dasharray:6 4}
+.b-rec{fill:var(--bg);stroke:var(--wld);stroke-width:1.5}
+.b-res{fill:var(--bg);stroke:var(--pur);stroke-width:1.8}
+.b-resf{fill:var(--purbg);stroke:var(--pur);stroke-width:1.8}
+.z-wld{fill:var(--wldbg);stroke:var(--wld);stroke-width:1.3;stroke-dasharray:7 5}
+.z-res{fill:var(--purbg);stroke:var(--pur);stroke-width:1.3}
+.c-grn{fill:var(--grnbg);stroke:var(--grn)}
+.c-org{fill:var(--orgbg);stroke:var(--org)}
+#f1{min-width:900px}#f2{min-width:860px}#f4{min-width:680px;max-width:960px}
+.two{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--wldbg);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+.panel.p{background:var(--purbg);border-color:color-mix(in srgb,var(--pur) 35%,transparent)}
+.legend{list-style:none;padding:0;margin:0;display:grid;gap:9px;font-size:15px}
+.legend li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:center}
+.legend svg{width:34px;height:20px}
+.key{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;color:var(--mute);margin-top:12px}
+.key span{display:inline-flex;align-items:center;gap:7px}
+.sw{width:16px;height:16px;border-radius:4px;border:1.5px solid;display:inline-block}
+.math{font-size:17px;padding:10px 14px;background:var(--bg);border:1px solid var(--line);border-radius:8px;display:inline-block;margin:4px 0 12px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:600;border-bottom:2px solid var(--ink)}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.lanes{display:grid;gap:10px;margin-top:16px}
+.lane{display:grid;grid-template-columns:minmax(0,1fr) 46px minmax(0,1fr) minmax(0,.9fr);gap:12px;align-items:center;padding:14px 16px;border-radius:12px;border:1.5px solid var(--line)}
+.lane .arr{font-size:24px;text-align:center;color:var(--mute)}
+.lane b{display:block}
+.lane small{color:var(--mute);font-size:14px;display:block}
+.lane.h{background:var(--wldbg);border-style:dashed;border-color:var(--wld)}
+.lane.m{background:var(--purbg);border-color:color-mix(in srgb,var(--pur) 45%,transparent)}
+.who{font-size:14px;font-weight:600}
+.lane.h .who{color:var(--mute)}.lane.m .who{color:var(--pur)}
+@media(max-width:700px){.lane{grid-template-columns:minmax(0,1fr)}.lane .arr{transform:rotate(90deg);width:24px}}
+.steps{display:grid;gap:0;margin-top:12px}
+.ms{display:grid;grid-template-columns:4.2em minmax(0,1.2fr) minmax(0,1.6fr);gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
+.ms .id{font-weight:700;font-size:20px;color:var(--pur)}
+.ms .dn{color:var(--mute);font-size:15px}
+.ms.now .id::after{content:"next";display:block;font-size:12px;font-weight:600;color:var(--bg);background:var(--pur);border-radius:4px;padding:0 6px;width:max-content}
+@media(max-width:600px){.ms{grid-template-columns:3.4em minmax(0,1fr)}.ms .dn{grid-column:2}table{font-size:13.5px}th,td{padding:7px 5px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;font-size:12.5px;font-weight:600;color:var(--mute)}}
+ul.plain{padding-left:20px;margin:6px 0 12px}
+ul.plain li{margin-bottom:6px;max-width:70ch}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px 36px}
+.hint{display:none;font-size:13.5px;color:var(--mute);margin:6px 0 0}
+@media(max-width:900px){.hint{display:block}}
+footer{font-size:14px;color:var(--mute)}
+</style>
+</head>
+<body>
+
+<header class="band top"><div class="wrap">
+<h1>A simulated county to test reliability-aware biomonitoring</h1>
+<p class="lede">Testing if it's possible to learn how reliable each field worker is without ever knowing the truth (SQ1), and whether a planner that uses those reliabilities builds a better invasive-species map (SQ3). Ground truth isn't known in the real world, but we can know it in a simulation. Create a hidden "true" map of invasive species and hidden worker error rates, run a survey season over real Hennepin County parcels, and check whether the method recovers them.</p>
+<p class="note">Proposed design, December 2026. The design is settled; no code has been written yet. Every number on this page is an adjustable placeholder setting, not a measured value.</p>
+<figure>
+<div class="scroll">
+<svg id="f1" class="dg" viewBox="0 0 1200 760" role="img" aria-label="The simulation's loop: a planner sends crews into a simulated field each day, their records feed a joint estimator, and a scorekeeper compares the estimates with a hidden true world that the planner and estimator never see.">
+<defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+<!-- once -->
+<rect x="40" y="20" width="340" height="96" rx="10" class="b-wld"/>
+<text x="60" y="52" class="t">Public data</text>
+<text x="60" y="78" class="d">County parcels, conservation suitability,</text>
+<text x="60" y="98" class="d">MLCCS land cover, OpenStreetMap roads</text>
+<path d="M380,68H428" class="ar" marker-end="url(#a1)"/>
+<rect x="430" y="20" width="300" height="96" rx="10" class="b-rec"/>
+<text x="450" y="52" class="t">Preprocessing</text><text x="714" y="52" class="tag" text-anchor="end">once</text>
+<text x="450" y="78" class="d">Clip to pilot area (Bloomington),</text>
+<text x="450" y="98" class="d">drop owner names, merge condos</text>
+<path d="M730,68H778" class="ar" marker-end="url(#a1)"/>
+<rect x="780" y="20" width="380" height="96" rx="10" class="b-rec"/>
+<text x="800" y="52" class="t">Shared layers</text>
+<text x="800" y="78" class="d">Access units, 30 m grid, parcel–cell overlap,</text>
+<text x="800" y="98" class="d">cached road travel times, depots</text>
+<!-- zones -->
+<rect x="20" y="170" width="560" height="570" rx="14" class="z-wld"/>
+<rect x="680" y="170" width="500" height="570" rx="14" class="z-res"/>
+<text x="44" y="724" class="zl">Simulated reality: hidden from the method</text>
+<text x="704" y="724" class="zl">Method under test: sees records and public layers</text>
+<path d="M910,116V218" class="ar" marker-end="url(#a1)"/>
+<text x="922" y="158" class="lab">public layers</text>
+<path d="M820,116V146H290V218" class="ar" marker-end="url(#a1)"/>
+<text x="302" y="196" class="lab lw">land cover, grid, parcels</text>
+<!-- row 1 -->
+<rect x="50" y="220" width="480" height="116" rx="10" class="b-wld"/>
+<text x="70" y="252" class="t">True world</text><text x="514" y="252" class="tag" text-anchor="end">made once per run</text>
+<text x="70" y="278" class="d">Buckthorn patches as polygons, 2 to 300 m across</text>
+<text x="70" y="300" class="d">Land cover with 10% of areas changed since mapping</text>
+<text x="70" y="322" class="d">Each worker's true detection and false-report rates</text>
+<rect x="710" y="220" width="400" height="116" rx="10" class="b-res"/>
+<text x="730" y="252" class="t">Daily planner</text><text x="1094" y="252" class="sq" text-anchor="end">SQ3</text>
+<text x="730" y="278" class="d">Chooses who works, pairs humans with robots,</text>
+<text x="730" y="300" class="d">picks and orders parcels for 8-hour days,</text>
+<text x="730" y="322" class="d">aiming for the most information gained</text>
+<!-- row 2 -->
+<rect x="50" y="400" width="480" height="116" rx="10" class="b-wld"/>
+<text x="70" y="432" class="t">Field day simulator</text>
+<rect x="372" y="415" width="66" height="25" rx="12.5" class="c-grn"/><text x="405" y="432" class="tag" text-anchor="middle" style="fill:var(--ink)">crews</text>
+<rect x="446" y="415" width="70" height="25" rx="12.5" class="c-org"/><text x="481" y="432" class="tag" text-anchor="middle" style="fill:var(--ink)">robots</text>
+<text x="70" y="458" class="d">Drive real roads, walk 20 m transects, stray;</text>
+<text x="70" y="480" class="d">see patches within 5 m, miss some, and report</text>
+<text x="70" y="502" class="d">some that aren't there; GPS error on positions</text>
+<rect x="710" y="400" width="400" height="116" rx="10" class="b-rec"/>
+<text x="730" y="432" class="t">Observation records</text>
+<text x="730" y="458" class="d">Visits, GPS tracks, sightings, absences.</text>
+<text x="730" y="480" class="d">Same format as the group's phone app, so</text>
+<text x="730" y="502" class="d">real field data can replace the simulator</text>
+<!-- row 3 -->
+<rect x="50" y="580" width="480" height="116" rx="10" class="b-wld"/>
+<text x="70" y="612" class="t">Scorekeeper</text><text x="514" y="612" class="tag" text-anchor="end">every day</text>
+<text x="70" y="638" class="d">Belief map vs true patches: Brier score, AUC,</text>
+<text x="70" y="660" class="d">calibration. Estimated vs true worker rates.</text>
+<text x="70" y="682" class="d">Also hours, travel share, area searched, overlap.</text>
+<rect x="710" y="580" width="400" height="116" rx="10" class="b-res"/>
+<text x="730" y="612" class="t">Joint estimator</text><text x="1094" y="612" class="sq" text-anchor="end">SQ1</text>
+<text x="730" y="638" class="d">Chance of buckthorn in every 30 m cell, plus</text>
+<text x="730" y="660" class="d">each observer's detection and false-report</text>
+<text x="730" y="682" class="d">rates, learned from where surveys overlap</text>
+<!-- arrows -->
+<path d="M290,336V398" class="ar" marker-end="url(#a1)"/>
+<text x="302" y="374" class="lab lw">true patches and rates</text>
+<path d="M50,300H37V650H48" class="ar" marker-end="url(#a1)"/>
+<text x="31" y="475" class="lab lw" text-anchor="middle" transform="rotate(-90 31 475)">truth</text>
+<path d="M710,262H620V442H532" class="ar" marker-end="url(#a1)"/>
+<text x="620" y="252" class="lab" text-anchor="middle">daily plan</text>
+<path d="M530,484H708" class="ar" marker-end="url(#a1)"/>
+<text x="620" y="476" class="lab" text-anchor="middle">records</text>
+<path d="M910,516V578" class="ar" marker-end="url(#a1)"/>
+<text x="922" y="553" class="lab lp">all records so far</text>
+<path d="M710,640H532" class="ar" marker-end="url(#a1)"/>
+<text x="620" y="632" class="lab" text-anchor="middle">estimates</text>
+<path d="M1110,640H1148V278H1112" class="ar" marker-end="url(#a1)" style="stroke:var(--pur)"/>
+<text x="1168" y="459" class="lab lp" text-anchor="middle" transform="rotate(-90 1168 459)">next morning (about 167 workdays)</text>
+</svg>
+</div>
+<p class="hint">Diagrams scroll sideways on narrow screens.</p>
+<figcaption>Figure 1. The whole simulation. Preprocessing runs once. Each run makes a new hidden true world, then repeats plan, survey, estimate and score for every workday from April to November. Only the grey side sees the truth; a test in the code enforces that the planner and estimator never read it.</figcaption>
+<div class="key">
+<span><i class="sw" style="border-color:var(--pur);background:var(--purbg)"></i>Research contribution</span>
+<span><i class="sw" style="border-color:var(--grn);background:var(--grnbg)"></i>People</span>
+<span><i class="sw" style="border-color:var(--org);background:var(--orgbg)"></i>Robots</span>
+<span><i class="sw" style="border-color:var(--wld);border-style:dashed"></i>Simulated world or adopted data</span>
+<span>Colours match the proposal's system diagram.</span>
+</div>
+</figure>
+</div></header>
+
+<nav class="nav band" style="padding-block:10px" aria-label="Sections"><div class="wrap" style="display:flex;flex-wrap:wrap;gap:4px 20px">
+<a href="#day">One day</a><a href="#field">A survey visit</a><a href="#estimator">The estimator</a><a href="#fair">A fair test</a><a href="#experiments">Experiments</a><a href="#settings">Settings</a><a href="#build">Build plan</a>
+</div></nav>
+
+<section id="day" class="band"><div class="wrap">
+<h2>Each morning the planner shrinks 448,000 parcels to a few routes</h2>
+<p>Planning over every parcel in the county every day is impossible: a full travel-time table would have about 2×10<sup>11</sup> entries. So the planner works through a funnel, then builds routes greedily. Version 1 plans one day at a time; an exact solver on small cases will measure how far greedy is from optimal.</p>
+<figure>
+<div class="scroll">
+<svg id="f2" class="dg" viewBox="0 0 1200 196" role="img" aria-label="Planner funnel: 448,315 parcels, no filters in version 1, 300 candidates for the day, a crew of 8 workers and 2 robots, then teams and routes that fit an 8-hour day.">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+<g id="f2g"></g>
+</svg>
+</div>
+<figcaption>Figure 2. The daily planning steps. Grey cards are data handling; purple cards are the planner's decisions. Counts are defaults and all adjustable.</figcaption>
+</figure>
+<div class="two" style="margin-top:28px">
+<div>
+<h3>What the planner is trying to gain</h3>
+<div class="math">reward = map information + λ × reliability information</div>
+<p>Both terms are measured in <b>bits</b> of expected information. A cell at 50/50 holds 1 bit of uncertainty; a cell known for sure holds 0. The map term counts the bits a visit is expected to remove, weighted by the county's conservation priority for that land. The reliability term counts the bits it is expected to remove about workers' error rates; one bit roughly halves the plausible range of a rate.</p>
+<p>So λ is an exchange rate. At λ = 0 the planner never re-surveys just to check people; at λ = 1 a bit about a worker is worth a bit about the map. Sweeping λ is one of the experiments.</p>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">Planners compared (SQ3)</h3>
+<ul class="plain">
+<li><b>Reliability-aware</b>: the planner above.</li>
+<li><b>Perfect-detection</b>: the same planner, but it assumes everyone always finds buckthorn and never reports a false one (λ = 0).</li>
+<li><b>Current practice</b> (placeholder): each organization works through its own high-priority sites in a fixed rotation and never revisits within the season. Replaceable once real practice is known.</li>
+<li><b>Random</b>: a floor to beat.</li>
+</ul>
+<p style="font-size:15px;color:var(--mute);margin:0">Team rules: at most 2 robots per human and 2 in the pool; a robot stays within 500 m of its human; team members within 1–2 km. Four organizations of four workers each, with a season budget of about 2,700 worker-hours per organization.</p>
+</div>
+</div>
+</div></section>
+
+<section id="field" class="band"><div class="wrap">
+<h2>A visit is simulated along the path actually walked</h2>
+<div class="two">
+<figure style="margin:0">
+<svg id="f3" class="dg" viewBox="0 0 580 352" role="img" aria-label="Top view of one simulated parcel: planned transects 20 metres apart, the wobbly path actually walked with its 5 metre sight band, a pond the worker walks around, buckthorn patches that were reported, missed or never in sight, one false report, and the point where time ran out."></svg>
+<figcaption>Figure 3. One worker's visit to a 180 × 100 m parcel, drawn to scale. Faint lines are the 30 m belief grid.</figcaption>
+</figure>
+<div>
+<ul class="legend" id="lg"></ul>
+<h3>Why this level of detail</h3>
+<p>Errors come from more than one place: a patch can be missed because it was never in sight, because time ran out, or because the worker looked and didn't recognise it. Only the last one is the worker's detection rate. Simulating the walked path keeps those apart, and produces a GPS track and reports in the same shape as the phone app's data.</p>
+<p>At 20 m spacing with a 5 m sight radius, only about half the ground is ever within sight. Coverage is therefore measured against a full survey done to protocol, so a cell walked completely at 20 m spacing counts as fully searched.</p>
+</div>
+</div>
+</div></section>
+
+<section id="estimator" class="band"><div class="wrap">
+<h2>The estimator learns the map and each worker's reliability together</h2>
+<p>No one knows the true map, and no one knows how good each worker is. The estimator treats both as unknowns and solves for them at once (variational Bayes, checked against a slower Gibbs sampler on small areas). Reliability comes from disagreement where surveys overlap: if one worker keeps finding nothing where three others find buckthorn, their detection rate is estimated low; if they keep reporting where nobody else does, their false-report rate rises.</p>
+<figure>
+<div class="scroll">
+<svg id="f4" class="dg" viewBox="0 0 900 300" role="img" aria-label="Estimator model: land cover and a 150 metre block level set the chance of buckthorn in a cell; the cell's true state, the observer's detection and false-report rates, and the coverage of the search together set the chance of a report.">
+<defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+<rect x="20" y="30" width="230" height="64" rx="10" class="b-rec"/><text x="38" y="57" class="t">Land cover in cell</text><text x="38" y="80" class="d">known, from MLCCS</text>
+<rect x="20" y="206" width="230" height="64" rx="10" class="b-resf"/><text x="38" y="233" class="t">150 m block level</text><text x="38" y="256" class="d">linked to neighbour blocks</text>
+<rect x="335" y="118" width="230" height="64" rx="10" class="b-resf"/><text x="353" y="145" class="t">Buckthorn in cell?</text><text x="353" y="168" class="d">hidden: yes or no</text>
+<rect x="650" y="14" width="230" height="64" rx="10" class="b-resf"/><text x="668" y="41" class="t">Observer's d and f</text><text x="668" y="64" class="d">hidden: one pair each</text>
+<rect x="650" y="118" width="230" height="64" rx="10" class="b-rec"/><text x="668" y="145" class="t">Report in this cell</text><text x="668" y="168" class="d">yes or no, from records</text>
+<rect x="650" y="222" width="230" height="64" rx="10" class="b-rec"/><text x="668" y="249" class="t">Coverage a</text><text x="668" y="272" class="d">share of cell searched</text>
+<path d="M250,62H292V140H333" class="ar" marker-end="url(#a4)"/>
+<text x="262" y="52" class="lab">learned weights</text>
+<path d="M250,238H292V160H333" class="ar" marker-end="url(#a4)"/>
+<text x="262" y="290" class="lab">raises or lowers odds</text>
+<path d="M565,150H648" class="ar" marker-end="url(#a4)"/>
+<text x="607" y="141" class="lab" text-anchor="middle">true state</text>
+<path d="M765,78V116" class="ar" marker-end="url(#a4)"/>
+<text x="777" y="102" class="lab">how often right</text>
+<path d="M765,222V184" class="ar" marker-end="url(#a4)"/>
+<text x="777" y="208" class="lab">scales the chance</text>
+</svg>
+</div>
+<figcaption>Figure 4. What the estimator assumes about one cell and one visit. Purple boxes are unknowns it estimates; grey boxes are known. The block level is the spatial smoothing: a sighting raises its own 150 m block strongly and neighbouring blocks weakly.</figcaption>
+</figure>
+<div class="two" style="margin-top:24px">
+<div>
+<div class="math">P(report | buckthorn) = d × a &nbsp;&nbsp;&nbsp; P(report | none) = f × a</div>
+<p>d is the detection rate, f the false-report rate, a the coverage. The robot is treated like any other observer with unknown rates. The only assumption that anchors everything is that every observer is better than chance (d greater than f).</p>
+<p>The robot's value is that its errors are probably <b>independent</b> of the humans'. People may share mistakes, such as all missing the same seedlings or all confusing the same native shrub, and agreement-based methods can't see shared mistakes. A sensor that fails differently breaks that.</p>
+</div>
+<div class="panel p">
+<h3 style="margin-top:0">Worked example: two workers, one cell</h3>
+<table>
+<thead><tr><th>Step</th><th class="n" style="text-align:right">Odds</th><th class="n" style="text-align:right">Chance</th></tr></thead>
+<tbody>
+<tr><td>Starting belief for this land cover</td><td class="n">0.25</td><td class="n">20%</td></tr>
+<tr><td>Worker A (d 0.85, f 0.05) reports buckthorn: × 0.85 ÷ 0.05 = × 17</td><td class="n">4.25</td><td class="n">81%</td></tr>
+<tr><td>Worker B (d 0.60, f 0.10) searches the whole cell, finds nothing: × 0.40 ÷ 0.90</td><td class="n">1.89</td><td class="n">65%</td></tr>
+<tr><td>If B had searched only half (a = 0.5): × 0.70 ÷ 0.95</td><td class="n">3.13</td><td class="n">76%</td></tr>
+</tbody></table>
+<p style="font-size:15px;margin:10px 0 0">A good worker's sighting outweighs a weaker worker's empty search, and a partial search counts for less. In the real model d and f are themselves uncertain and are updated by the same evidence.</p>
+</div>
+</div>
+</div></section>
+
+<section id="fair" class="band"><div class="wrap">
+<h2>Three inputs that never mix keep the test fair</h2>
+<p>If the true map were built from the same layers the method starts with, the method would look better than it is. So the truth, the starting belief and the priorities come from deliberately separate sources.</p>
+<div class="lanes">
+<div class="lane h"><div><b>MLCCS land cover with 10% of areas changed</b><small>plus a hidden habitat table and a random patch process: clustered patches, sizes from a few plants to stands over 30 m, about 20% of habitable cells occupied</small></div><div class="arr" aria-hidden="true">→</div><div><b>True buckthorn map</b><small>stored as patch polygons</small></div><div class="who">Hidden: simulator and scorekeeper only</div></div>
+<div class="lane m"><div><b>MLCCS land cover as mapped (2001–2007)</b><small>classes known; how each class relates to buckthorn is not, and is learned from surveys</small></div><div class="arr" aria-hidden="true">→</div><div><b>Starting belief</b><small>flat base rate with a habitat mask</small></div><div class="who">Seen by the estimator</div></div>
+<div class="lane m"><div><b>County conservation suitability score</b><small>the prioritization model; not related to where buckthorn is</small></div><div class="arr" aria-hidden="true">→</div><div><b>Priority</b><small>weights in the planner's reward only</small></div><div class="who">Seen by the planner</div></div>
+</div>
+</div></section>
+
+<section id="experiments" class="band"><div class="wrap">
+<h2>Experiments the simulation is built to run</h2>
+<p>Each experiment repeats whole seasons over many random seeds. Runs are independent, so large sweeps can move to a computing cluster.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Experiment</th><th>Question</th><th>Vary</th><th>Measure</th></tr></thead>
+<tbody id="exp"></tbody>
+</table>
+</div>
+</div></section>
+
+<section id="settings" class="band"><div class="wrap">
+<h2>Default settings and version 1 simplifications</h2>
+<div class="cols">
+<div class="scroll">
+<table>
+<thead><tr><th>Setting</th><th>Default</th></tr></thead>
+<tbody id="set"></tbody>
+</table>
+</div>
+<div>
+<h3 style="margin-top:0">Simplified in version 1</h3>
+<ul class="plain" id="simp"></ul>
+</div>
+</div>
+</div></section>
+
+<section id="build" class="band"><div class="wrap">
+<h2>Build plan: ten milestones, each ending in something to look at</h2>
+<p>Milestones run in order on the Bloomington pilot area (31,071 parcels) before scaling to the whole county.</p>
+<div class="steps" id="ms"></div>
+</div></section>
+
+<footer class="band" style="border-top:1px solid var(--line)"><div class="wrap">
+<p style="margin:0">From the design record (simulation/DESIGN.md) and build plan (simulation/PLAN.md) of the master's thesis project "Joint Estimation of Observer Reliability and Invasive Species Distributions for Human–Robot Biomonitoring". Data: Hennepin County parcels and natural-resource prioritization model, Minnesota Land Cover Classification System, OpenStreetMap.</p>
+</div></footer>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* Figure 2: planner funnel */
+const cards=[
+ ['448,315','county parcels',['stacked condos merged','into access units'],'b-rec'],
+ ['none','candidate filters',['v1 keeps every parcel;','e.g. public land only','can be added later'],'b-rec'],
+ ['300','candidates today',['best expected gain per','hour, plus slots kept','for re-surveys'],'b-res'],
+ ['8 + 2','crew',['8 of 16 workers within','season budgets, and 2','robots from a pool'],'b-res'],
+ ['8 h','teams and routes',['greedy routing; travel','counts toward the day;','robot battery limits'],'b-res']];
+let g='';
+cards.forEach(([n,l,d,c],i)=>{const x=20+i*236;
+ g+=`<rect x="${x}" y="20" width="200" height="160" rx="10" class="${c}"/>`+
+ `<text x="${x+18}" y="62" class="big">${esc(n)}</text><text x="${x+18}" y="90" class="t">${esc(l)}</text>`+
+ d.map((s,j)=>`<text x="${x+18}" y="${120+j*21}" class="d">${esc(s)}</text>`).join('');
+ if(i<4)g+=`<path d="M${x+200},100H${x+234}" class="ar" marker-end="url(#a2)"/>`;});
+document.getElementById('f2g').innerHTML=g;
+
+/* Figure 3: one survey visit, 3 px per metre */
+const S=3,O=20,X=x=>(O+x*S).toFixed(1),Y=y=>(O+y*S).toFixed(1);
+let sd=11;const rnd=()=>(sd=sd*16807%2147483647)/2147483647;
+const ys=[10,30,50,70,90];
+const fade=x=>Math.max(0,Math.min(1,(x-10)/8,(170-x)/8));
+const wob=(x,k)=>fade(x)*(1.1*Math.sin(x/7+k*1.7)+0.7*Math.sin(x/3.3+k));
+const det=x=>x>76&&x<124?14*0.5*(1-Math.cos(2*Math.PI*(x-76)/48)):0;
+const act=[],plan=[];
+ys.forEach((y0,k)=>{const r=k%2===0,stop=k===4?110:170;
+ for(let i=0;i<=160;i++){const x=r?10+i:170-i;if(x>stop)break;act.push([x,y0+wob(x,k)-(k===2?det(x):0)]);plan.push([x,y0]);}
+ if(k<4){const cx=r?170:10,cy=y0+10;for(let j=1;j<20;j++){const t=-Math.PI/2+Math.PI*j/20,p=[cx+(r?1:-1)*10*Math.cos(t),cy+10*Math.sin(t)];act.push(p);plan.push(p);}}});
+for(let x=111;x<=170;x++)plan.push([x,90]);
+const pl=a=>a.map(([x,y])=>X(x)+','+Y(y)).join(' ');
+const blob=(cx,cy,r)=>{const n=14,p=[];for(let i=0;i<n;i++){const t=2*Math.PI*i/n,q=r*(0.8+0.4*rnd());p.push([cx+q*Math.cos(t),cy+q*Math.sin(t)]);}
+ const m=i=>{const a=p[i%n],b=p[(i+1)%n];return[(a[0]+b[0])/2,(a[1]+b[1])/2];};
+ let d=`M${X(m(0)[0])},${Y(m(0)[1])}`;for(let i=1;i<=n;i++){const c=p[i%n],e=m(i);d+=`Q${X(c[0])},${Y(c[1])} ${X(e[0])},${Y(e[1])}`;}return d+'Z';};
+const patches=[[30,12,6,'hit'],[72,31,14,'hit'],[140,50,22,'hit'],[110,20,4,'out'],[55,71,7,'miss'],[150,88,10,'late'],[163,40,3,'out']];
+let s=`<defs><clipPath id="pc"><rect x="${X(0)}" y="${Y(0)}" width="${180*S}" height="${100*S}"/></clipPath></defs>`;
+s+=`<rect x="${X(0)}" y="${Y(0)}" width="${180*S}" height="${100*S}" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>`;
+s+='<g clip-path="url(#pc)">';
+for(let x=30;x<180;x+=30)s+=`<line x1="${X(x)}" y1="${Y(0)}" x2="${X(x)}" y2="${Y(100)}" stroke="var(--line)" stroke-width="1"/>`;
+for(let y=30;y<100;y+=30)s+=`<line x1="${X(0)}" y1="${Y(y)}" x2="${X(180)}" y2="${Y(y)}" stroke="var(--line)" stroke-width="1"/>`;
+s+=`<ellipse cx="${X(100)}" cy="${Y(50)}" rx="${14*S}" ry="${9*S}" fill="var(--water)"/>`;
+s+=`<polyline points="${pl(act)}" fill="none" stroke="var(--pur)" stroke-opacity=".15" stroke-width="${10*S}" stroke-linejoin="round" stroke-linecap="round"/>`;
+patches.forEach(([x,y,d,k])=>{s+=`<path d="${blob(x,y,d/2)}" fill="var(--plant)" fill-opacity="${k==='hit'?.85:.6}"/>`;
+ if(k==='miss')s+=`<circle cx="${X(x)}" cy="${Y(y)}" r="${((d/2+2.5)*S).toFixed(1)}" fill="none" stroke="var(--red)" stroke-width="2" stroke-dasharray="4 3"/>`;});
+s+=`<polyline points="${pl(plan)}" fill="none" stroke="var(--mute)" stroke-width="1.3" stroke-dasharray="4 4"/>`;
+s+=`<polyline points="${pl(act)}" fill="none" stroke="var(--pur)" stroke-width="2.2" stroke-linejoin="round"/>`;
+s+='</g>';
+const rep=[];patches.forEach(([x,y,,k])=>{if(k==='hit')rep.push([x+(rnd()*2-1)*3,y+(rnd()*2-1)*3]);});rep.push([40,49]);
+rep.forEach(([x,y])=>{s+=`<circle cx="${X(x)}" cy="${Y(y)}" r="6" fill="var(--pur)" stroke="var(--bg)" stroke-width="2"/>`;});
+s+=`<circle cx="${X(110)}" cy="${Y(act[act.length-1][1])}" r="5" fill="var(--bg)" stroke="var(--pur)" stroke-width="2.5"/>`;
+const lb=(x,y,t,a)=>`<text x="${X(x)}" y="${Y(y)}" class="lab" text-anchor="${a||'start'}">${t}</text>`;
+s+=lb(31,61,'false report')+lb(60,82,'missed')+lb(100,64.5,'pond: walked around','middle')+lb(114,94,'time ran out')+lb(116,23,'never in sight');
+s+=`<text x="${X(0)}" y="${O+100*S+20}" class="tag">0</text><text x="${X(180)}" y="${O+100*S+20}" class="tag" text-anchor="end">180 m</text>`;
+document.getElementById('f3').innerHTML=s;
+
+const sv=b=>`<svg viewBox="0 0 34 20" aria-hidden="true">${b}</svg>`;
+const leg=[
+ [sv('<line x1="2" y1="10" x2="32" y2="10" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="4 4"/>'),'Planned path: parallel transects 20 m apart, chosen per parcel'],
+ [sv('<path d="M2,10C9,4 15,16 22,9S30,8 32,10" fill="none" stroke="var(--pur)" stroke-width="2.2"/>'),'Actual path: wanders, slows in dense cover, avoids water'],
+ [sv('<rect x="1" y="4" width="32" height="12" rx="6" fill="var(--pur)" fill-opacity=".18"/>'),'Sight band: 5 m either side of the actual path'],
+ [sv('<ellipse cx="17" cy="10" rx="11" ry="8" fill="var(--plant)" fill-opacity=".85"/>'),'Buckthorn patch (true, hidden from the method)'],
+ [sv('<circle cx="17" cy="10" r="6" fill="var(--pur)" stroke="var(--bg)" stroke-width="2"/>'),'Report, logged with GPS error. Each patch in sight is reported with chance d; false reports occur along the path at a rate set by f'],
+ [sv('<ellipse cx="17" cy="10" rx="5.5" ry="4.5" fill="var(--plant)" fill-opacity=".6"/><circle cx="17" cy="10" r="8.5" fill="none" stroke="var(--red)" stroke-width="2" stroke-dasharray="4 3"/>'),'Missed: in sight, but not recognised']];
+document.getElementById('lg').innerHTML=leg.map(([i,t])=>`<li>${i}<span>${esc(t)}</span></li>`).join('');
+
+/* Tables */
+const exp=[
+ ['SQ1: identifiability','Can each worker\'s detection and false-report rates be estimated without ground truth?','Survey overlap, robot visits, spread of worker reliabilities','Error in estimated rates; how fast they converge'],
+ ['SQ3: planning','Does a reliability-aware planner beat perfect-detection, current practice and random?','Planner, budget, team mix','Map accuracy vs truth (Brier, AUC, calibration), remaining uncertainty, hours'],
+ ['Calibration weight','How much re-survey effort is worth it?','λ','As for SQ3'],
+ ['Robot value','What do robots add?','Number of robots, robot sensor quality, escort overhead; no prior vs a pre-season test','Accuracy gain per hour'],
+ ['Cell size','Does the belief cell size matter?','10 / 30 / 100 m','As for SQ1 and SQ3'],
+ ['Misspecification (later)','What if true rates vary but the estimator assumes them fixed?','Varying true rates, look-alike plants','Estimation error'],
+ ['Starting belief (later)','How much does the starting map matter?','Starting-belief variants','As for SQ3']];
+document.getElementById('exp').innerHTML=exp.map(r=>'<tr>'+r.map((c,i)=>`<td data-l="${['Experiment','Question','Vary','Measure'][i]}">${i?esc(c):'<b>'+esc(c)+'</b>'}</td>`).join('')+'</tr>').join('');
+
+const set=[
+ ['Pilot area','Bloomington, then whole county'],['Belief cells','30 m squares'],['True buckthorn','patch polygons; diameter median 8 m, 90th percentile 35 m'],
+ ['Prevalence','about 20% of habitable 30 m cells'],['Season','Apr 1 – Nov 30, weekdays minus holidays (about 167 days)'],['Workday','8 h including travel'],
+ ['Organizations / workers','4 / 16, of whom 8 work each day'],['Robots','2 in a shared pool'],['Human rates','d about 0.75 (0.55–0.90), f about 0.05 (0.01–0.12)'],
+ ['Robot rates','d 0.90, f 0.02; not told to the estimator'],['Robot operation','2 × 90 min batteries, 15 min setup'],['GPS error','8 m humans, 3 m robots'],
+ ['Travel','OpenStreetMap roads × 1.2 for traffic, +10 min walk-in'],['Survey','20 m transects, 5 m sight radius, 0.5 m/s'],['Smoothing','150 m blocks, linked to neighbours']];
+document.getElementById('set').innerHTML=set.map(([a,b])=>`<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('');
+
+const simp=['One species (common buckthorn), survey only, no treatment','Each worker\'s error rates fixed for the season; later they can vary with season, location, and/or fatigue','Synthetic truth: no real infestation data to calibrate against','Native look-alike plants: built in but off by default','No pre-season robot test; robot numbers are placeholders until a robot is chosen','Cost is time only; money later','Crews may survey anywhere; jurisdiction limits later','Historical records from other organizations (SQ2) later','One season; spread over years later; possibly drone(s) later', 'Assumptions regarding field workers, workdays, and robot capabilities'];
+document.getElementById('simp').innerHTML=simp.map(t=>`<li>${esc(t)}</li>`).join('');
+
+const ms=[
+ ['M0','Environment: Python 3.12, uv, test setup','tests run'],
+ ['M1','Preprocess the pilot area','a map of parcels, land cover and grid looks right; a test confirms no owner names in any output'],
+ ['M2','True-world generator','sample patch maps reviewed for size and clustering; prevalence target hit'],
+ ['M3','Travel: straight-line, then road network with caching','depot-to-site times look plausible; timing recorded'],
+ ['M4','Observers and the path-based field simulation','a plotted day shows planned vs actual paths and reports'],
+ ['M5','Daily loop with known error rates, simple planners, scoring','a full pilot season runs and map accuracy improves over it'],
+ ['M6','Estimator with unknown error rates','estimated rates converge to the true ones as overlap grows: first SQ1 result'],
+ ['M7','Robots, team formation, budgets','team rules hold in every plan'],
+ ['M8','Reliability-aware reward (λ), baselines, experiment runner','first SQ3 comparison on the pilot area'],
+ ['M9','Whole county','a full county season runs on a laptop in acceptable time']];
+document.getElementById('ms').innerHTML=ms.map(([a,b,c],i)=>`<div class="ms${i===0?' now':''}"><div class="id">${a}</div><div>${esc(b)}</div><div class="dn">Done when ${esc(c)}</div></div>`).join('');
+}
+</script>
+</body>
+</html>
