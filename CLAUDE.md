@@ -6,7 +6,7 @@ Master's thesis (Robotics): **Joint Estimation of Observer Reliability and Invas
 
 We are designing an agent-based simulation in `simulation/` for preliminary testing of the proposal's sub-questions SQ1 (estimating each worker's detection/false-positive rates without ground truth) and SQ3 (adaptive, reliability-aware survey planning).
 
-**Read `simulation/DESIGN.md` before continuing,** starting with its "Resume here" note. The user ended the design phase on 2026-12-06 ("for now": it may be revisited). Every question is answered, including the review of `simulation/PLAN.md` (architecture + build plan, P1–P16), which is the plan to build from. The next step is milestone M0, **but only when the user says to start**. DESIGN.md holds every decision made so far, data findings and the history of questions. Update it as decisions are made (move items from "Open questions" to "Decisions", dated).
+**Read `simulation/DESIGN.md` before continuing,** starting with its "Resume here" note. The user ended the design phase on 2026-12-06 ("for now": it may be revisited). Every question is answered, including the review of `simulation/PLAN.md` (architecture + build plan, P1–P16), which is the plan to build from. On 2026-12-10 the user added a look-ahead ρPOMDP planner and a seasonal-detectability setting to v1 (new M9; DESIGN §2.60–67); P17–P18 are decided and nothing is open. The next step is milestone M0, **but only when the user says to start**. DESIGN.md holds every decision made so far, data findings and the history of questions. Update it as decisions are made (move items from "Open questions" to "Decisions", dated).
 
 ## Working agreements
 

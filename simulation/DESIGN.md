@@ -3,9 +3,9 @@
 Status: **design phase ended 2026-12-06 (may be revisited); no code written yet.** Started 2026-12-03.
 Keep this file current: when the user decides something, move it from §6 to §2 with the date.
 
-> **Resume here (as of end of session 3, 2026-12-06):** **the design phase is over (for now)**, as the user said on 2026-12-06. Every question in this file and in PLAN.md (P1–P16) is decided (§2.42–59). `simulation/PLAN.md` is the architecture and build plan to follow.
+> **Resume here (as of session 4, 2026-12-10):** **the design phase is over (for now)**, as the user said on 2026-12-06. Session 4 revisited one part: v1 now gets a **look-ahead ρPOMDP planner** (new milestone M9; whole county moves to M10), plus a seasonal-detectability setting (§2.60–66), and the ρPOMDP mapping in §3 was updated (§2.67). All plan questions P1–P18 are decided (§2.42–67); nothing is open. `simulation/PLAN.md` is the architecture and build plan to follow.
 >
-> **Do not start any milestone until the user says to.** When they do, begin with M0 (PLAN.md §5): Python 3.12 environment with `uv`, `pyproject.toml`, package skeleton `src/nrpc_sim/`, test setup. The pilot area for M1–M8 is Bloomington (`MUNIC_NM` "BLOOMINGTON" padded with spaces in the GeoJSON, written as `"MUNIC_NM":"BLOOMINGTON     "` with no space after the colon).
+> **Do not start any milestone until the user says to.** When they do, begin with M0 (PLAN.md §5): Python 3.12 environment with `uv`, `pyproject.toml`, package skeleton `src/nrpc_sim/`, test setup. The pilot area for M1–M9 is Bloomington (`MUNIC_NM` "BLOOMINGTON" padded with spaces in the GeoJSON, written as `"MUNIC_NM":"BLOOMINGTON     "` with no space after the colon).
 >
 > "For now" means design may be revisited: if building reveals a problem, raise it with the user and record the change here (dated) rather than silently deviating from PLAN.md.
 
@@ -22,7 +22,8 @@ Field data never has ground truth (true invasive presence, true worker reliabili
 | Experiment | Question | Vary | Measure |
 |---|---|---|---|
 | SQ1: identifiability | Can per-worker (d_i, f_i) be estimated without ground truth? | Survey overlap, number of robot reference visits, spread of worker reliabilities | Error in estimated (d_i, f_i); convergence speed |
-| SQ3: planning | Does a reliability-aware planner beat a perfect-detection planner, current practice, or random? | Planner, budget, team mix | Map accuracy vs. truth (Brier, AUC, calibration), remaining uncertainty, cost |
+| SQ3: planning | Does a reliability-aware planner beat a perfect-detection planner, current practice, or random? | Planner: reliability-aware vs perfect-detection × greedy vs look-ahead (§2.60), budget, team mix | Map accuracy vs. truth (Brier, AUC, calibration), remaining uncertainty, cost |
+| Look-ahead value | What does the ρPOMDP solver gain over greedy one-day planning? | Horizon, simulation budget, λ (including λ = 0, §2.64), seasonal detectability on/off (§2.63) | As above, plus calibration visits chosen and planner compute time |
 | Calibration weight | How much re-survey effort is worth it? | λ (weight on reliability uncertainty) | As above |
 | Robot value | Gain from adding k robots | k, robot sensor quality, escort overhead | Accuracy gain per unit cost |
 | Cell size | Effect of belief cell size on SQ1/SQ3 | 10 / 30 / 100 m | As above |
@@ -49,7 +50,7 @@ All decided 2026-12-03 unless noted.
    - a robot surveys on its own but stays near its human (no dropping it in one city and driving to another)
    - teams may split and recombine during the day while staying near each other
    - default radii (confirmed as reasonable): robot within ~500 m of its human; team members within ~1–2 km of each other. Measured as straight-line distance; parcel counts don't work because parcel sizes vary too much.
-10. **Worker error rates in v1:** fixed (d_i, f_i) per person, different from person to person, for **both the simulated truth and the estimator**. Later, both must be able to vary (with space, time, density, effort, fatigue…). Proposed design: the sensor model is a function of covariates, and v1 makes it a constant.
+10. **Worker error rates in v1:** fixed (d_i, f_i) per person, different from person to person, for **both the simulated truth and the estimator**. Later, both must be able to vary (with space, time, density, effort, fatigue…). Proposed design: the sensor model is a function of covariates, and v1 makes it a constant. *(Exception, 2026-12-10: the optional seasonal-detectability setting, §2.63, off by default.)*
 11. **Reward:** values **both** priority-weighted map uncertainty **and** uncertainty about worker reliability, so deliberate calibration re-surveys happen: `reward = priority-weighted map uncertainty + λ × reliability uncertainty`, with λ adjustable (sweeping λ is an experiment).
 12. **Unscored parcels (A1):** the suitability file is the model the user means. The handling in order of preference:
     1. a `has_score` flag (never silently treat missing as 0)
@@ -102,7 +103,7 @@ Decided 2026-12-04 (session 2, answers to round 2):
 35. **Robot rates in the estimator (Q11b): no prior by default**: the robot starts as just another observer with unknown rates, because in reality nothing would be known about it at first. A setting lets the estimator **start with a guess** (a prior of adjustable width). Implications to remember:
     - with no anchor, the estimator needs a mild, standard assumption to avoid flipping labels: observers are better than chance (d > f);
     - the robot's value in v1 then comes from good rates, consistency and being sent to overlap with humans, not from being "characterized". Comparing no prior vs a bench-test prior is a natural experiment for the proposal's claim that a "characterized sensor serves as a reference".
-36. **Movement (Q12b):** **path mode** is what the user wants to run. Build it first and time it; add the fast no-path mode (described in §6 Q12b) only if path mode is too slow.
+36. **Movement (Q12b):** **path mode** is what the user wants to run. Build it first and time it; add the fast no-path mode (described in §6 Q12b) only if path mode is too slow. *(Revised 2026-12-10: the fast mode is now required anyway, as the look-ahead planner's internal field model, §2.60. Path-mode timing still decides whether the true field simulation uses it.)*
 37. **Organizations (Q14a):**
     - **The planner chooses which workers go out each day** (simpler for v1). Availability set from outside (schedules) must be possible later as a setting.
     - **Budget = worker-hours per organization per season.**
@@ -130,11 +131,38 @@ Decided 2026-12-04 (session 2, answers to round 3):
 
 ---
 
-## 3. Proposed architecture (agreed in outline; details not yet confirmed)
+## 3. ρPOMDP mapping and architecture outline
 
-> **Superseded in detail by `simulation/PLAN.md` (2026-12-04 draft).** Item 1 below is out of date: the truth is now patch-based (§2.39). Kept for the record.
+### ρPOMDP mapping (replaced 2026-12-10, §2.67)
 
-The proposal's ρPOMDP tuple (S, A, Ω, T, O, ρ, b0, C, m) maps onto these components:
+How the proposal's ρPOMDP tuple (S, A, Ω, T, O, ρ, b0, C, m) appears in the v1 simulation:
+
+| Element | Proposal | v1 simulation | Where |
+|---|---|---|---|
+| **S** | (x, θ): presence per raster cell, plus (d_i, f_i) per worker | z_c per 30 m cell ("at least one patch in the cell") plus d_i, f_i per observer, robot included. **Adds** habitat weights β and 150 m block levels (spatial smoothing). The truth itself is vector patches, which the belief never sees. | §2.39, §2.56, §2.59; PLAN §3.8 |
+| **A** | (w, q): send worker w to location q | A whole **day plan**: crew, teams with robots, ordered access units, time per unit. It is a joint "macro-action", chosen once per day. | §2.61; PLAN §3.9 |
+| **Ω** | Field observations | Records: visits, GPS track, reports (presence, explicit absence, optional size class). These become, per (observer, cell, visit), a coverage a and a report flag y. | §2.52, §2.55; PLAN §3.7–3.8 |
+| **T** | State transition | **Identity**: the world is static in v1 (spread and treatment later), and rates are fixed. The seasonal setting makes d depend on the date, but through a known curve, not a state change. | §2.10, §2.20, §2.63 |
+| **O** | d = P(detected \| x = 1), f = P(detected \| x = 0) | P(y=1 \| z=1) = d_i × s(date) × a; P(y=1 \| z=0) = f_i × a. s = 1 unless seasonal detectability is on; the estimator knows the shape of s. | §2.52, §2.65 |
+| **ρ(b, a)** | Belief-based reward | Expected bits of information about the map (weighted by priority from suitability) + λ × expected bits about the observers' (d, f) | §2.11, §2.13, §2.57 |
+| **b0** | Initial belief | Land-cover classes with unknown β (weak prior); block levels start at zero; near-flat Beta priors on every rate, robot included; constraint d > f | §2.16, §2.35, §2.41 |
+| **C** | Cost constraints: time, money, humans | Time only: 8 h day including travel; worker-hours per organization per season; robot battery. Money comes later. | §2.19, §2.21, §2.40 |
+| **m** | α agents (humans and/or robots) | 16 humans in 4 organizations (8 out per day), 2 robots in a pool; a robot needs a human nearby | §2.9, §2.32, §2.40 |
+| Belief update | Implied by the POMDP | Variational Bayes over all records, nightly, warm-started; a Gibbs check on small areas. A fast local "what-if" update inside the planner. | §2.51, §2.60 |
+| Policy | Solution of the ρPOMDP | Online tree search (ρPOMCP / PFT-DPW style), 5-workday horizon, greedy rollouts. The greedy one-day policy is a baseline. | §2.60–62 |
+
+**Where v1 differs from the proposal's wording** (the proposal has not been edited):
+- S gains β and block levels.
+- A is a joint day plan rather than single (worker, location) pairs.
+- O includes coverage.
+- The robot is not a "characterized sensor" by default (§2.41).
+
+### Original component outline (2026-12-03)
+
+> **Superseded in detail by `simulation/PLAN.md`.** Kept for the record because other sections cite its items. Out of date:
+> - item 1: the truth is now patch-based (§2.39);
+> - item 5: the estimator method is chosen (§2.51);
+> - item 6: the planner is now greedy + look-ahead (§2.60).
 
 1. **World (ground truth, hidden from estimator and planner).** Cells hold true presence (and later density). Generated as `P(presence) = logistic(β0 + β·habitat covariates + Z)`, where Z is a spatially correlated random field (clumping) and β0 sets prevalence. Suitability has its own coefficient, default 0. Ground truth is at a finer resolution than the belief map (proposed 5–10 m). Spread over time and treatment are optional later additions.
 2. **Spatial layers.** Assignment units (parcels) and belief units (cells), linked by a precomputed **overlap table** (fraction of each cell in each parcel, by area). All-parcels or all-cells are special cases of the same structure.
@@ -151,7 +179,7 @@ The proposal's ρPOMDP tuple (S, A, Ω, T, O, ρ, b0, C, m) maps onto these comp
 7. **Candidate pipeline.** A filter chain (empty in v1) followed by a **narrowing** step. Planning over all 445k parcels each day is infeasible: a full travel matrix would have ~2×10¹¹ entries. Narrowing options: top-N by an inexpensive score, or grouping parcels into sites.
 8. **Metrics and logging.** Every quantity is scored against the ground truth.
 
-Suggested build order (not yet agreed):
+Suggested build order (superseded by PLAN.md §5):
 1. Preprocessing on a small sub-area (one city or a few parks).
 2. Static world with humans whose error rates are *known*, plus the planner.
 3. Unknown error rates and the estimator.
@@ -377,6 +405,10 @@ Raised 2026-12-04. The user will review and answer them in a later session. Reco
 
 - **2026-12-03, session 1:** read proposal; profiled both data files; agreed on scope, spatial units, team rules, error-rate approach, daily replanning, and reward (§2); proposed cell size, preprocessing, architecture; withdrew the suitability-as-prior idea; created this file and `CLAUDE.md`. Later the same day: A1 and C1 decided; MLCCS chosen and profiled; land-cover follow-ups L1–L3 raised. Then: L3 decided (data in `simulation/data/`); compared the two MLCCS versions; proposed the L1 habitat table and L2 options; raised L4 and L5. User rule recorded in `CLAUDE.md`: no `rm` on paths built from variables. Then: L2, L4, L5 decided (§2.14–16). Then: user deleted the analysis MLCCS copy and zipped the original as `mlccs-hennepin.zip`; L1 accepted (editable config) and cell size confirmed (§2.17–18). Still open: Q6–Q13.
 - **2026-12-04, session 2:** user answered Q6–Q13 (§2.19–26). Claude explained road-network requirements, Bernoulli vs Gaussian noise, known vs uncertain robot rates, and abstract vs path-based visits, and admitted the MSI mention was a guess. Raised follow-ups Q6a, Q8a, Q9a, Q10a, Q11a, Q12a and Q14. Later: user answered them (§2.27–32); Claude explained osmnx and routing tools, the accuracy of the v1 travel estimate, the source of a look-alike map, correlation length vs patch size, and the fast no-path mode. Raised Q6b, Q9b, Q10b, Q11b, Q12b and Q14a. Then: user answered them (§2.33–38): osmnx routing with a traffic factor; look-alikes off by default; no robot prior by default; path mode; planner picks the daily crew; 4 organizations. Claude corrected the user's reading of the two-scale clumping and proposed a patch-based truth model (Q10c). Raised Q10c and Q14b. Then: user accepted the patch-based truth (stored as vector polygons) and the Q14b defaults (§2.39–40). Claude explained the robot's role with and without a prior (independent errors, stable rates) and raised Q11c. Then: user chose no pre-season test for v1 (§2.41). Claude wrote `simulation/PLAN.md` (architecture + build plan, questions P1–P12).
+- **2026-12-10, session 4:** the user asked how the estimator computes buckthorn extent and whether it uses the ρPOMDP.
+  - Claude explained the estimator with worked examples: it is the ρPOMDP's **belief update**. The v1 planner was a greedy one-day policy, not a ρPOMDP solver. Claude also mapped the proposal's tuple onto the design: same S and O (plus β and block levels, and coverage), static T, ρ used by the planner.
+  - The user wanted a full ρPOMDP solver in v1. Claude explained greedy vs look-ahead (worked example: a calibration visit that loses today but pays off later), why exact solving is impossible at this size, online tree search, and what changes in PLAN.md. The user answered all five follow-ups (§2.60–64). Raised P17–P18.
+  - Second round: the user answered P17 (a), accepted P18 for now (values must stay editable; robots get the same curve), and had Claude replace the outdated tuple mapping in §3 (§2.65–67). Nothing is open.
 
 Decided 2026-12-06 (session 3, answers to PLAN.md §7):
 
@@ -395,9 +427,37 @@ Decided 2026-12-06 (session 3, second round):
 51. **Estimator method (P6):** accepted. Variational Bayes is the main method for jointly estimating the belief map and every observer's (d, f). A Gibbs sampler on small areas checks it. **Change from the proposal: spatial smoothing is required in v1** (the user: "It's important"), so a sighting raises the probability of nearby cells. Which smoothing method is open (PLAN.md P14). It must be a pluggable component that can be switched off ("independent cells") for comparison.
 52. **Searched cells (P9): coverage weighting, no hard threshold.** Coverage = the fraction of the cell searched relative to a full survey at the protocol transect spacing. P(report | present) = d_i × coverage, P(report | absent) = f_i × coverage. Visits below a minimum coverage (default 10%, setting) are dropped. Reason: with 20 m spacing and a 5 m sight radius, at most ~50% of a cell's area is ever within sight, so any threshold of 80–90% on raw area would count no cell as searched.
 53. **Run outputs (P12):** accepted. `runs/` stays gitignored; small summaries (metrics, figures, configs) go to a tracked `simulation/results/`; what each run saves (daily vs weekly maps, tracks or not) is a setting, so laptop runs stay small. Large sweeps (tens to hundreds of GB) come later and would run on a supercomputer the user has access to, so the experiment runner must also work on a cluster (independent runs, configurable output folder).
-54. **Planner v1 (P7):** confirmed: greedy crew selection and greedy routing over ~300 candidate access units per day (count is a setting), planning one day at a time. An exact solver (mixed-integer programming) on small cases measures how far greedy is from optimal; look-ahead planning (e.g. POMCP) comes later.
+54. **Planner v1 (P7):** confirmed: greedy crew selection and greedy routing over ~300 candidate access units per day (count is a setting), planning one day at a time. An exact solver (mixed-integer programming) on small cases measures how far greedy is from optimal; look-ahead planning (e.g. POMCP) comes later. *(Revised 2026-12-10 by §2.60: look-ahead planning is now in v1, built on top of this greedy planner.)*
 55. **Explicit absence entries (P13): one entry per visit per species**, meaning "searched this site for this species; nothing found apart from my reports". The GPS track defines where was searched, and coverage weighting (§2.52) turns it into cells. A track without such an entry is not used as absence evidence (setting). The record format also allows point and drawn-area absences for later.
 56. **Spatial smoothing (P14): option (b)**, a hidden "infestation level" per **150 m block** (5 × 5 belief cells, size a setting), correlated with neighbouring blocks. A cell's prior combines its land cover with its block's level, so a sighting raises its own block strongly and neighbouring blocks weakly; many searched absences lower them. The estimator never sees the patch polygons. Options (a) direct neighbour coupling and (c) a 30 m field stay possible later; "independent cells" stays as a switch.
 57. **Reward units (P15):** both reward terms are measured as **expected information gained, in bits** (expected reduction in entropy). Map term: for each cell, entropy of its presence probability (1 bit at 0.5, 0 at 0 or 1) minus its expected entropy after the visit, weighted by priority, summed over the cells the visit informs (including through the block field). Reliability term: expected information gained about each observer's d and f (mutual information, also in bits; ~1 bit ≈ halving the plausible range of a rate). λ = 1 then means a bit about reliability is worth a bit about the map.
 58. **Phone app (2026-12-06):** the user's group is designing the phone app. The user agreed the simulation's record format (PLAN.md §3.7) doubles as a draft data spec for the app; it will likely change over time, so the real-data adapter must absorb format changes. The simulation can also be used to test app design choices (e.g. which fields to record, GPS fix interval).
 59. **Patch-size class (P16):** each detection may carry an **optional coarse size class**: single plant / clump < 5 m / patch 5–30 m / > 30 m (classes a setting). The simulation fills it from the true patch size with adjustable misjudgment noise (false positives get a random class) and sometimes leaves it blank (rate a setting). The v1 estimator does not use it; a later version can (size-dependent detection, density mapping, large patches informing neighbouring cells). With or without a class, a report is evidence that **at least one patch is in that cell**, weighted by the worker's reliability; v1 does not estimate how much of a cell is covered.
+
+Decided 2026-12-10 (session 4):
+
+60. **Look-ahead ρPOMDP planner in v1** (revises §2.54). The user: the ρPOMDP is a big part of the proposal, so the simulation should have a full solver right away.
+    - **What "full solver" means here:** exact solving is impossible at this size (~10⁵ cells in Bloomington, so ≈ 2^100,000 maps; 12,870 crews of 8 out of 16 before routing). So it is an **online tree search** over beliefs with a belief-based reward (ρPOMCP, Thomas, Hutin & Buffet 2020; PFT-DPW, Sunberg & Kochenderfer 2018; citations from memory, to verify). The exact method is chosen in M9.
+    - **Greedy stays and is built first:** it is the candidate generator, the rollout policy and the "greedy" baseline.
+    - **Milestones:** new M9 after M8; the whole county moves to M10.
+    - **SQ3** becomes a 2×2 comparison: reliability-aware vs perfect-detection belief × greedy vs look-ahead. The mixed-integer-programming check of §2.54 stays.
+    - **Consequences:** the estimator gains belief sampling and a fast local "what-if" update, tested against the full fit. The fast no-path mode becomes required as the planner's internal field model (belief only, never the truth; §2.36 revised).
+    - **Expectation to remember:** the v1 world is static with fixed rates, so look-ahead's advantage comes mainly from the future value of learning reliability and from budget timing. The gap over greedy may be modest, which is a legitimate result.
+61. **Decision step: once per day.** Plans are fixed for the day; no re-planning within the day in v1. It could be added later, e.g. with the phone app pushing updated assignments.
+62. **Horizon: 5 workdays** by default, with greedy rollouts and no discount. Horizon, number of candidate plans (default 20), simulations per day and discount are settings.
+63. **Seasonal detectability: a setting, off by default.** Buckthorn keeps green leaves into late fall after most natives drop theirs, so detection can rise in October–November, and a look-ahead planner could learn to save sites for fall. When on, true rates vary by date, an exception to §2.10. Details decided in §2.65–66.
+64. **λ in the solver:** λ stays a setting. Running the solver with **λ = 0** is an experiment: does look-ahead choose calibration visits on its own, because they pay off later?
+
+Decided 2026-12-10 (session 4, second round):
+
+65. **Seasonal curve in the estimator (P17): option (a).** When seasonal detectability is on, the estimator knows the curve's shape and models d_i × s(date), so the planner can plan for fall. Kept as proposed:
+    - (c) "estimator ignores the curve" is a switch, for the misspecification experiment;
+    - (b) "estimator learns one shared curve" comes later.
+66. **Default seasonal curve (P18): accepted for now.**
+    - ×1.0 on d from April to September, rising linearly to ×1.25 by October 15 and held to November 30;
+    - d capped at 0.99;
+    - f unchanged;
+    - an optional early-spring bump, off by default.
+
+    **Robots get the same curve** as humans by default, but the curve is a per-observer-type setting. The user: these values must be **updatable later**, so all of them (dates, multipliers, cap, the curve for d and f, the spring bump) live in an editable per-species config file, not in code. Placeholder values, not from a source; verify with MDA/DNR.
+67. **ρPOMDP mapping in §3 replaced** with the updated table, at the user's request. The original component list stays below it because other sections cite its items.

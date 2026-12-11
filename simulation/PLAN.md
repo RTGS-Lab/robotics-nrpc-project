@@ -1,6 +1,6 @@
 # Simulation architecture and build plan (draft for review)
 
-Status: **draft, 2026-12-04; partly reviewed 2026-12-06** (P1–P16 all decided, see DESIGN §2.42–59). **Design phase ended 2026-12-06; this is the plan to build from.** Start milestones only when the user says to. It refines `DESIGN.md` §3 using every decision in `DESIGN.md` §2 (cited as §2.N). Anything here that isn't in §2 is a **proposal**, and the questions for the user are collected in §7 (P1–P12). No code until the user ends the design phase.
+Status: **draft, 2026-12-04; partly reviewed 2026-12-06** (P1–P16 all decided, see DESIGN §2.42–59). **Design phase ended 2026-12-06; this is the plan to build from.** **Revised 2026-12-10:** look-ahead ρPOMDP planner in v1 (DESIGN §2.60–64): §3.6, §3.8, §3.9, §4, §5, §6 updated; P17–P18 decided (DESIGN §2.65–66). Start milestones only when the user says to. It refines `DESIGN.md` §3 using every decision in `DESIGN.md` §2 (cited as §2.N). Anything here that isn't in §2 is a **proposal**, and the questions for the user are collected in §7 (P1–P12). No code until the user ends the design phase.
 
 ---
 
@@ -11,7 +11,8 @@ once:     preprocess data  →  derived files (parcels, land cover, grid, overla
 per run:  generate true world from a seed (buckthorn patches, reclassified land cover)
 per workday (~167, April–November):
   1. planner    belief + observer posteriors + resources  →  daily plan
-                 (who works, teams, parcels, order, time per parcel)
+                 (who works, teams, parcels, order, time per parcel);
+                 greedy candidate plans scored by look-ahead search (§3.9)
   2. field      teams travel, walk paths, detect  →  observation records
   3. estimator  all records so far  →  updated belief map + observer posteriors
   4. metrics    compare belief and estimates with the truth, then log
@@ -35,6 +36,7 @@ simulation/
   config/                 every adjustable value, as YAML (editable; nothing hard-coded)
     default.yaml          run settings; points to the files below
     habitat/buckthorn.yaml, habitat/lookalikes.yaml       (§2.17, §2.34)
+    seasonal/buckthorn.yaml   seasonal detectability curve per observer type (§2.63, §2.66)
     observers.yaml        human and robot types: movement, sensor, cost, behavior
     organizations.yaml    organizations, depots, budgets, workers; robot pool
     calendar.yaml         season dates, workdays, holidays, hours per day
@@ -111,9 +113,10 @@ For each team member and each assigned access unit:
 
    Walking stops when the allotted time runs out, so coverage can be partial.
 3. **Detections:** each true patch within the sight radius of the actual path is reported with probability d_i, once per visit. **False positives** happen as a random process along the path, scaled so that a fully searched, empty 30 m cell yields a false report with probability f_i (P4). Reported positions get GPS error.
+   - **Seasonal detectability (setting, off by default, DESIGN §2.63):** when on, the detection chance on a given date is d_i × s(date), capped at 0.99. The curve s comes from `config/seasonal/<species>.yaml`, per observer type (DESIGN §2.66).
 4. **Output:** observation records (§3.7), including the track (one point per 5 s).
 
-A timing check here decides whether the fast no-path mode is needed (§2.36).
+A timing check here decides whether the **true** field simulation also uses the fast no-path mode (§2.36). The fast no-path mode is **required in any case** as the look-ahead planner's internal field model (§3.9, DESIGN §2.60). There it works from the belief and public layers only, never the truth, and the information-boundary test covers it.
 
 ### 3.7 `observations`: the record format (the real-data interface)
 
@@ -140,8 +143,22 @@ Absence comes from two sources: **explicit absence records** (`present = false`;
 - **Inference (proposed, P6):** **variational Bayes**, a fast, deterministic approximation. In this model it gives a Beta posterior for every d_i and f_i directly, and the reward needs exactly those (reliability uncertainty, §2.11). It runs in seconds per day over ~1M cells with NumPy, warm-started from yesterday's result. A slower **Gibbs sampler** (a sampling method that's slower but more exact) on small areas serves as a correctness check.
 - **Spatial smoothing (required in v1, DESIGN §2.51):** the prior odds gain a spatially correlated term, so surveys inform nearby unsurveyed cells. Method (DESIGN §2.56): a hidden infestation level per 150 m block (5 × 5 cells), correlated with neighbouring blocks (a Gaussian Markov random field); the cell's prior odds = land-cover term + its block's level. Pluggable, with "independent cells" kept as a switchable option for comparison.
 - **Belief map** = posterior P(z_c = 1).
+- **Rate updates as weighted counts (proposed 2026-12-10; confirm in M6):** coverage is handled with a hidden "effectively searched" flag e, which is 1 for any report and has a chance of a(1−d)/(1−a·d) for a no-report visit to an occupied cell (and similarly with f for an empty cell). With q_c = P(z_c = 1):
+  - d_i ~ Beta(α + Σ q_c·y, β + Σ q_c·(e − y));
+  - f_i ~ Beta(α + Σ (1−q_c)·y, β + Σ (1−q_c)·(e − y)).
 
-### 3.9 `planner`: daily plan
+  This keeps the Beta updates exact given e. Cell updates use expected logarithms of the rates, so a new worker's reports carry little weight until overlap pins down their rates. Explained with worked examples in `diagrams/overview.html` §"Estimator math".
+- **Services for the look-ahead planner (DESIGN §2.60):**
+  - **Sampling from the belief:** draw a possible world (presence in given cells, every observer's d and f, β and block levels). The factorized variational posterior makes this direct.
+  - **Fast "what-if" update:** given hypothetical cell observations, update a copy of the belief locally: the touched cells, their blocks (approximately) and the involved observers' Beta posteriors, in one pass with no full re-fit. Target: milliseconds per simulated day. A test compares it with the full fit on the same data.
+- **Seasonal detectability (when on, §2.63):** P(y=1 | z=1) = d_i × s(date) × a, with the shape of s **known** to the estimator (DESIGN §2.65). A switch makes the estimator ignore s (misspecification experiment); learning s comes later.
+
+### 3.9 `planner`: daily plan (look-ahead ρPOMDP planner, DESIGN §2.60)
+The planner decides **once per day** (§2.61) in two layers. Layer A is built first (M5–M8); layer B is added in M9. `planner.lookahead = off` gives the greedy one-day planner, which is also a baseline.
+
+#### Layer A: greedy day-plan generator
+Also the rollout policy for layer B and the "greedy" baseline.
+
 1. **Filters:** none in v1 (§2.4).
 2. **Narrowing** to N candidate access units (default 300). The cheap score is expected reward per hour, including travel from the nearest depot. A few slots are reserved for **calibration candidates** (units others have recently surveyed) so that overlap happens.
 3. **Crew selection and team formation:** choose 8 of 16 workers within organization budgets (§2.37), and attach robots (≤ 2 per human, ≤ pool size). Mixed-organization teams are allowed; members drive from their own depots (§2.40). Greedy: add the worker or robot that adds the most reward.
@@ -152,7 +169,23 @@ Absence comes from two sources: **explicit absence records** (`present = false`;
 
    Priority comes from suitability only (§2.13).
 
-**Baselines** (§3.6 in DESIGN): random; perfect-detection (same planner, but assumes d = 1, f = 0 and λ = 0); current practice (needs a definition, **P8**). Later: mixed-integer programming (e.g. OR-Tools), POMCP-style search.
+#### Layer B: look-ahead search (online ρPOMDP solver)
+An exact solution is impossible at this size: Bloomington alone has ~10⁵ cells (≈ 2^100,000 maps), and there are 12,870 crews of 8 out of 16 before any routing. So the solver is an **online tree search** over beliefs with a belief-based reward, in the style of ρPOMCP (Thomas, Hutin & Buffet 2020) or PFT-DPW (Sunberg & Kochenderfer 2018). Citations are from memory; verify them. The method is chosen in M9.
+
+Each morning:
+1. **Candidates:** layer A produces K candidate day plans (default 20). Diversity comes from varied λ, randomized greedy choices, and the top pick excluded in turn.
+2. **Simulated futures** for a candidate, repeated many times:
+   1. sample a possible world from the current belief (§3.8);
+   2. simulate that day's observations with the internal field model (fast no-path mode, belief only; §3.6);
+   3. update a copy of the belief with the fast what-if update (§3.8);
+   4. plan the next day with layer A and repeat, out to the horizon H (default 5 workdays, §2.62);
+   5. add up ρ over the horizon (discount setting, default 1 = none).
+3. **Search:** an upper-confidence rule spends simulations on promising candidates; progressive widening adds candidates. The simulation budget per day (count or wall-clock) is a setting.
+4. **Choice:** the candidate with the best mean total is executed.
+
+The reward ρ is the same as in layer A; λ stays a setting, and "solver with λ = 0" is an experiment (§2.64).
+
+**Baselines** (§3.6 in DESIGN): random; perfect-detection (assumes d = 1, f = 0 and λ = 0), in both greedy and look-ahead versions; current practice (placeholder rotation, §2.46). **SQ3 comparison:** reliability-aware vs perfect-detection belief × greedy vs look-ahead (2×2). **Optimality check:** mixed-integer programming (e.g. OR-Tools) on small cases measures how far greedy day plans are from optimal (§2.54).
 
 ### 3.10 `sim`: loop, calendar, randomness
 - **Calendar:** from `calendar.yaml`, weekdays minus holidays (§2.28).
@@ -189,6 +222,8 @@ A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs 
 | robot | d 0.90, f 0.02, 2 × 90 min, 10 min swap, 15 min setup | §2.29 |
 | team rules | ≤ 2 robots per human, robot ≤ 500 m from its human, team within 1–2 km | §2.9 |
 | reward | priority-weighted map information + λ × reliability information (both in bits) | §2.11, §2.57 |
+| planner | look-ahead on; decides once per day; 20 candidate plans; horizon 5 workdays; greedy rollouts; no discount; simulation budget per day TBD in M9 | §2.60–62 |
+| seasonal detectability | off; when on, d × 1.0 April–September, rising to × 1.25 by Oct 15 and held to Nov 30, capped at 0.99; f unchanged; same curve for robots; shape known to the estimator | §2.63, §2.65–66 |
 | spatial smoothing | infestation level per 150 m block, correlated with neighbours | §2.56 |
 | estimator prior on robot | none (flat) | §2.35 |
 | look-alikes | off | §2.34 |
@@ -197,7 +232,7 @@ A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs 
 
 ## 5. Build plan
 
-Each milestone ends with something the user can look at. Pilot area first (P2), whole county in M9.
+Each milestone ends with something the user can look at. Pilot area first (P2), whole county in M10.
 
 | # | Milestone | Done when |
 |---|---|---|
@@ -210,7 +245,8 @@ Each milestone ends with something the user can look at. Pilot area first (P2), 
 | M6 | Estimator with **unknown** rates | **recovery test:** on synthetic records, estimated (d_i, f_i) converge to the truth as overlap grows (first SQ1 result) |
 | M7 | Robots, team formation, budgets | team rules hold in every plan (tested) |
 | M8 | Reliability-aware reward (λ), baselines, experiment runner | first SQ3 comparison on the pilot area |
-| M9 | Whole county | a full county season runs on the laptop in acceptable time |
+| M9 | Look-ahead ρPOMDP planner (§3.9 layer B): belief sampling + fast what-if update (§3.8), fast no-path internal field model, tree search; seasonal detectability setting | the fast update agrees with the full fit (tested); first greedy vs look-ahead comparison on the pilot area, including λ = 0; planner time per day recorded |
+| M10 | Whole county | a full county season runs on the laptop in acceptable time |
 | later | SQ2 (historical organizations), spread and treatment, varying rates, look-alikes on, UAVs, money, explicit availability, jurisdiction, organization-owned robots, pre-season robot test | — |
 
 **Tests throughout:**
@@ -226,7 +262,8 @@ Each milestone ends with something the user can look at. Pilot area first (P2), 
 - **Truth:** ~10⁵ patch polygons.
 - **Estimator:** seconds per day.
 - **Path mode:** for a day of 8 workers × ~6 h of walking, each step is checked against nearby patches through a spatial index. Probably seconds to a minute per day.
-- **Total:** a 167-day county season might then take minutes to an hour. To be measured in M4/M9.
+- **Look-ahead planner:** per real day, ~20 candidates × ~50 simulations × 5 simulated days ≈ 5,000 simulated days. With a full re-fit (~2 s) per simulated day that would be ~3 h per real day, far too slow. With the local what-if update (target: milliseconds) and the fast no-path model it should be seconds to minutes. The simulation budget is a setting; measured in M9.
+- **Total:** without look-ahead, a 167-day county season might take minutes to an hour; with look-ahead, likely hours. Large sweeps go to the cluster (§2.53). To be measured in M4/M9/M10.
 
 ---
 
@@ -241,5 +278,9 @@ Each milestone ends with something the user can look at. Pilot area first (P2), 
 **Also decided 2026-12-06:** P14 option (b), 150 m blocks (DESIGN §2.56); P15 both reward terms in bits (§2.57); the user's group designs the phone app (§2.58).
 
 **Also decided 2026-12-06:** P16 optional coarse size class on detections, recorded but unused by the v1 estimator (DESIGN §2.59).
+
+**Decided 2026-12-10:** look-ahead ρPOMDP planner in v1 as M9, after greedy; decides once per day; horizon 5 workdays; seasonal detectability as a setting; λ stays, "λ = 0" is an experiment (DESIGN §2.60–64).
+
+**Also decided 2026-12-10:** P17 option (a): the estimator knows the seasonal curve's shape; "ignore" is a switch, "learn" comes later (DESIGN §2.65). P18 default curve accepted for now, same for robots, every value editable in `config/seasonal/` (§2.66).
 
 **Still open:** none. The record format is the draft data spec for the group's phone app and will change over time.

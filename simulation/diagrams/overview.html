@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simulation design overview</title>
-<meta name="claude:search" content="An illustrated overview of a proposed agent-based simulation for testing invasive-species survey planning with human crews and robots. Diagrams show the daily plan, survey and estimate loop, how one survey visit is simulated, how worker reliability is estimated without ground truth, and the experiments and build plan. Reads like a technical design brief or system architecture document.">
+<meta name="claude:search" content="An illustrated overview of a proposed agent-based simulation for testing invasive-species survey planning with human crews and robots. Diagrams show the daily plan, survey and estimate loop, the look-ahead planner, how one survey visit is simulated, the math of how the buckthorn map and worker reliability are estimated without ground truth, the mapping to the proposal's ρPOMDP, and the experiments and build plan. Reads like a technical design brief or system architecture document.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
@@ -146,8 +146,8 @@ footer{font-size:14px;color:var(--mute)}
 <rect x="710" y="220" width="400" height="116" rx="10" class="b-res"/>
 <text x="730" y="252" class="t">Daily planner</text><text x="1094" y="252" class="sq" text-anchor="end">SQ3</text>
 <text x="730" y="278" class="d">Chooses who works, pairs humans with robots,</text>
-<text x="730" y="300" class="d">picks and orders parcels for 8-hour days,</text>
-<text x="730" y="322" class="d">aiming for the most information gained</text>
+<text x="730" y="300" class="d">routes 8-hour days; looks 5 workdays ahead</text>
+<text x="730" y="322" class="d">for the most information gained (ρPOMDP)</text>
 <!-- row 2 -->
 <rect x="50" y="400" width="480" height="116" rx="10" class="b-wld"/>
 <text x="70" y="432" class="t">Field day simulator</text>
@@ -202,12 +202,12 @@ footer{font-size:14px;color:var(--mute)}
 </div></header>
 
 <nav class="nav band" style="padding-block:10px" aria-label="Sections"><div class="wrap" style="display:flex;flex-wrap:wrap;gap:4px 20px">
-<a href="#day">One day</a><a href="#field">A survey visit</a><a href="#estimator">The estimator</a><a href="#fair">A fair test</a><a href="#experiments">Experiments</a><a href="#settings">Settings</a><a href="#build">Build plan</a>
+<a href="#day">One day</a><a href="#lookahead">Looking ahead</a><a href="#field">A survey visit</a><a href="#estimator">The estimator</a><a href="#math">Estimator math</a><a href="#pomdp">ρPOMDP</a><a href="#fair">A fair test</a><a href="#experiments">Experiments</a><a href="#settings">Settings</a><a href="#build">Build plan</a>
 </div></nav>
 
 <section id="day" class="band"><div class="wrap">
 <h2>Each morning the planner shrinks 448,000 parcels to a few routes</h2>
-<p>Planning over every parcel in the county every day is impossible: a full travel-time table would have about 2×10<sup>11</sup> entries. So the planner works through a funnel, then builds routes greedily. Version 1 plans one day at a time; an exact solver on small cases will measure how far greedy is from optimal.</p>
+<p>Planning over every parcel in the county every day is impossible: a full travel-time table would have about 2×10<sup>11</sup> entries. So the planner works through a funnel and builds candidate day plans greedily. It then scores those candidates by looking several workdays ahead (next section). An exact solver on small cases will measure how far the greedy day plans are from optimal.</p>
 <figure>
 <div class="scroll">
 <svg id="f2" class="dg" viewBox="0 0 1200 196" role="img" aria-label="Planner funnel: 448,315 parcels, no filters in version 1, 300 candidates for the day, a crew of 8 workers and 2 robots, then teams and routes that fit an 8-hour day.">
@@ -215,7 +215,7 @@ footer{font-size:14px;color:var(--mute)}
 <g id="f2g"></g>
 </svg>
 </div>
-<figcaption>Figure 2. The daily planning steps. Grey cards are data handling; purple cards are the planner's decisions. Counts are defaults and all adjustable.</figcaption>
+<figcaption>Figure 2. The daily planning steps. Grey cards are data handling; purple cards are the planner's decisions. Run with some variation, these steps produce about 20 candidate day plans, and the look-ahead search (Figure 5) chooses among them. Counts are defaults and all adjustable.</figcaption>
 </figure>
 <div class="two" style="margin-top:28px">
 <div>
@@ -227,12 +227,74 @@ footer{font-size:14px;color:var(--mute)}
 <div class="panel">
 <h3 style="margin-top:0">Planners compared (SQ3)</h3>
 <ul class="plain">
-<li><b>Reliability-aware</b>: the planner above.</li>
-<li><b>Perfect-detection</b>: the same planner, but it assumes everyone always finds buckthorn and never reports a false one (λ = 0).</li>
+<li><b>Reliability-aware, look-ahead</b>: the full planner, with greedy candidates scored 5 workdays ahead.</li>
+<li><b>Reliability-aware, greedy</b>: the same, but it takes the best plan for today only.</li>
+<li><b>Perfect-detection</b>, greedy and look-ahead: assumes everyone always finds buckthorn and never reports a false one (λ = 0).</li>
 <li><b>Current practice</b> (placeholder): each organization works through its own high-priority sites in a fixed rotation and never revisits within the season. Replaceable once real practice is known.</li>
 <li><b>Random</b>: a floor to beat.</li>
 </ul>
+<p style="font-size:15px;margin:0 0 10px">The first three lines form a 2 × 2 comparison: does accounting for reliability help, and does looking ahead help?</p>
 <p style="font-size:15px;color:var(--mute);margin:0">Team rules: at most 2 robots per human and 2 in the pool; a robot stays within 500 m of its human; team members within 1–2 km. Four organizations of four workers each, with a season budget of about 2,700 worker-hours per organization.</p>
+</div>
+</div>
+</div></section>
+
+<section id="lookahead" class="band"><div class="wrap">
+<h2>Before choosing today's plan, the planner looks five workdays ahead</h2>
+<p>A greedy planner asks only "which plan removes the most uncertainty <b>today</b>?" The proposal frames the problem as a ρPOMDP, whose solution maximizes the reward summed over the <b>days to come</b>, so it can see that something learned today makes tomorrow's surveys more valuable. Solving it exactly is impossible here: Bloomington alone has about 10<sup>5</sup> cells (2<sup>100,000</sup> possible maps), and there are 12,870 ways to pick 8 of 16 workers before any routing. So the planner uses an <b>online tree search</b> in the style of ρPOMCP and PFT-DPW: each morning it simulates possible futures from the current belief and keeps the plan that does best on average.</p>
+<figure>
+<div class="scroll">
+<svg id="f5" class="dg" viewBox="0 0 1200 290" role="img" aria-label="Look-ahead search: about 20 candidate day plans from the greedy steps; for each, many simulated futures that repeat sample a world, simulate a day, update a copy of the belief, and plan the next day greedily, for 5 workdays; the candidate with the highest average reward is chosen.">
+<defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+<rect x="20" y="62" width="170" height="140" rx="10" class="b-res"/>
+<text x="34" y="92" class="t">20 candidates</text>
+<text x="34" y="118" class="d">day plans from the</text><text x="34" y="139" class="d">greedy steps, with</text><text x="34" y="160" class="d">varied λ and random</text><text x="34" y="181" class="d">choices</text>
+<rect x="220" y="20" width="786" height="260" rx="14" class="z-res"/>
+<text x="236" y="46" class="zl">Simulated future: repeated many times for each candidate</text>
+<rect x="236" y="62" width="180" height="140" rx="10" class="b-resf"/>
+<text x="250" y="92" class="t">Sample a world</text>
+<text x="250" y="118" class="d">possible buckthorn</text><text x="250" y="139" class="d">and worker rates,</text><text x="250" y="160" class="d">drawn from today's</text><text x="250" y="181" class="d">belief</text>
+<rect x="428" y="62" width="180" height="140" rx="10" class="b-resf"/>
+<text x="442" y="92" class="t">Simulate a day</text>
+<text x="442" y="118" class="d">fast mode, no walked</text><text x="442" y="139" class="d">paths; uses only the</text><text x="442" y="160" class="d">belief, never the</text><text x="442" y="181" class="d">true world</text>
+<rect x="620" y="62" width="180" height="140" rx="10" class="b-resf"/>
+<text x="634" y="92" class="t">Update belief</text>
+<text x="634" y="118" class="d">on a copy, with a</text><text x="634" y="139" class="d">fast local update</text><text x="634" y="160" class="d">(milliseconds, not</text><text x="634" y="181" class="d">a full re-fit)</text>
+<rect x="812" y="62" width="180" height="140" rx="10" class="b-resf"/>
+<text x="826" y="92" class="t">Plan next day</text>
+<text x="826" y="118" class="d">with the greedy</text><text x="826" y="139" class="d">steps; add up each</text><text x="826" y="160" class="d">day's reward ρ</text>
+<rect x="1036" y="62" width="144" height="140" rx="10" class="b-res"/>
+<text x="1050" y="92" class="t">Pick best</text>
+<text x="1050" y="118" class="d">highest average</text><text x="1050" y="139" class="d">total reward over</text><text x="1050" y="160" class="d">5 workdays</text>
+<path d="M190,132H234" class="ar" marker-end="url(#a5)"/>
+<path d="M416,132H426" class="ar" marker-end="url(#a5)"/>
+<path d="M608,132H618" class="ar" marker-end="url(#a5)"/>
+<path d="M800,132H810" class="ar" marker-end="url(#a5)"/>
+<path d="M992,132H1034" class="ar" marker-end="url(#a5)"/>
+<path d="M902,202V236H518V204" class="ar" marker-end="url(#a5)" style="stroke:var(--pur)"/>
+<text x="710" y="262" class="lab lp" text-anchor="middle">repeat for 5 workdays</text>
+</svg>
+</div>
+<figcaption>Figure 5. How one morning's plan is chosen. Purple boxes all work from the belief only; the information boundary of Figure 1 still holds. The search spends more simulations on promising candidates. Candidate count, horizon and simulation budget are settings. With look-ahead switched off, the planner is the greedy baseline.</figcaption>
+</figure>
+<div class="two" style="margin-top:24px">
+<div>
+<h3>Why look ahead at all?</h3>
+<div class="math">value of a plan = average over simulated futures of (ρ today + ρ on each of the next 4 workdays)</div>
+<p>Learning about a worker pays off on every later survey that worker does, and greedy can't see that. The weight λ on reliability information is a hand-tuned stand-in for that future value. Running the look-ahead planner with <b>λ = 0</b> is an experiment: does it choose calibration re-surveys on its own, because they pay off later?</p>
+<p>In version 1 the world doesn't change and rates are fixed, so look-ahead gains mostly from learning reliability and from timing within the budget. The gap over greedy may be modest, and that would be a result too. An optional <b>seasonal detectability</b> curve adds another reason to plan ahead: buckthorn keeps green leaves into late fall, after most natives drop theirs, so a planner may save some sites for October and November.</p>
+<p style="font-size:15px;color:var(--mute)">The planner decides once per day; plans don't change mid-day in version 1.</p>
+</div>
+<div class="panel p">
+<h3 style="margin-top:0">Worked example: a calibration visit</h3>
+<p style="font-size:15px">Worker H is new, so little is known about H's rates. Two options on day 1 (λ = 1):</p>
+<table>
+<thead><tr><th>Day 1 option</th><th class="n" style="text-align:right">Map</th><th class="n" style="text-align:right">About H</th><th class="n" style="text-align:right">Today</th></tr></thead>
+<tbody>
+<tr><td>A: H surveys a new, uncertain site</td><td class="n">10 bits</td><td class="n">0</td><td class="n"><b>10</b></td></tr>
+<tr><td>B: H re-surveys a site the robot did yesterday</td><td class="n">2 bits</td><td class="n">3 bits</td><td class="n">5</td></tr>
+</tbody></table>
+<p style="font-size:15px;margin:10px 0 0">Greedy picks A. But if knowing H's rates better makes each of H's next 30 surveys worth 0.5 bit more, B is worth 5 + 15 = <b>20</b> in total. The look-ahead search can see that; greedy picks B only if λ happens to be set high enough. Illustrative numbers.</p>
 </div>
 </div>
 </div></section>
@@ -283,7 +345,7 @@ footer{font-size:14px;color:var(--mute)}
 <div class="two" style="margin-top:24px">
 <div>
 <div class="math">P(report | buckthorn) = d × a &nbsp;&nbsp;&nbsp; P(report | none) = f × a</div>
-<p>d is the detection rate, f the false-report rate, a the coverage. The robot is treated like any other observer with unknown rates. The only assumption that anchors everything is that every observer is better than chance (d greater than f).</p>
+<p>d is the detection rate, f the false-report rate, a the coverage. When the optional seasonal curve is on, d is multiplied by its value for the date. The full math is in the next section. The robot is treated like any other observer with unknown rates. The only assumption that anchors everything is that every observer is better than chance (d greater than f).</p>
 <p>The robot's value is that its errors are probably <b>independent</b> of the humans'. People may share mistakes, such as all missing the same seedlings or all confusing the same native shrub, and agreement-based methods can't see shared mistakes. A sensor that fails differently breaks that.</p>
 </div>
 <div class="panel p">
@@ -299,6 +361,92 @@ footer{font-size:14px;color:var(--mute)}
 <p style="font-size:15px;margin:10px 0 0">A good worker's sighting outweighs a weaker worker's empty search, and a partial search counts for less. In the real model d and f are themselves uncertain and are updated by the same evidence.</p>
 </div>
 </div>
+</div></section>
+
+<section id="math" class="band"><div class="wrap">
+<h2>The math: estimating the map and each observer's error rates</h2>
+<p>Everything is built from one unit of evidence: <b>one observer, one 30 m cell, one visit</b>. Two numbers summarize it:</p>
+<ul class="plain">
+<li><b>a</b>, the coverage: the share of the cell searched, from the GPS track, measured against a full survey at 20 m transect spacing. Visits below 10% coverage are ignored for that cell.</li>
+<li><b>y</b>: 1 if the observer reported buckthorn anywhere in the cell, otherwise 0. A visit ending with the explicit "searched, nothing else found" entry turns the track into absence evidence.</li>
+</ul>
+<p>The estimator alternates between two questions until the answers stop changing: <b>given the workers' rates, where is buckthorn?</b> and <b>given where buckthorn probably is, how good is each worker?</b> Each night it starts from the previous day's answer.</p>
+
+<h3>1. Presence and absence in each cell</h3>
+<div class="two">
+<div>
+<p><b>Starting odds.</b> Before any survey, a cell's log-odds of holding buckthorn come from its land cover and its 150 m block:</p>
+<div class="math">logit P(z<sub>c</sub> = 1) = β<sub>0</sub> + Σ<sub>k</sub> β<sub>k</sub> x<sub>c,k</sub> + u<sub>b(c)</sub></div>
+<p>z<sub>c</sub> is the hidden truth: 1 if at least one patch is in cell c. x<sub>c,k</sub> is the share of land-cover class k in the cell, which is known. The weights β are <b>learned</b> from surveys. u<sub>b</sub> is the block's infestation level; each block is pulled toward the average of its neighbours (a Gaussian Markov random field), which is the spatial smoothing.</p>
+<p><b>Each observation multiplies the odds</b> by a likelihood ratio:</p>
+<div class="math">report (y = 1): &nbsp; × (d × a) ÷ (f × a) = × d ÷ f</div><br>
+<div class="math">no report (y = 0): &nbsp; × (1 − d × a) ÷ (1 − f × a)</div>
+<p>Coverage cancels out of a report: a sighting is equally strong evidence however little of the cell was walked. It matters for absences: a quick look that finds nothing is weak evidence. The worked example in the previous section applies exactly these factors.</p>
+<p><b>Uncertain rates.</b> The estimator never plugs in a single d or f. It averages each factor over how uncertain the worker's rates still are (technically, it uses expected logarithms under each rate's Beta distribution). So a brand-new worker's reports move the map only a little, and count fully once overlap with others has pinned down their rates.</p>
+</div>
+<div class="panel p">
+<h3 style="margin-top:0">Worked example: smoothing to cells nobody visited</h3>
+<p style="font-size:15px">Worker A's sighting raised one cell to 81% (previous section). Its block's level u rises, and that changes cells nobody searched:</p>
+<table>
+<thead><tr><th>Unvisited cell, same land cover</th><th class="n" style="text-align:right">Odds</th><th class="n" style="text-align:right">Chance</th></tr></thead>
+<tbody>
+<tr><td>Before any survey</td><td class="n">0.25</td><td class="n">20%</td></tr>
+<tr><td>Same block, level up by 0.8: × e<sup>0.8</sup> = × 2.23</td><td class="n">0.56</td><td class="n">36%</td></tr>
+<tr><td>Neighbouring block, level up by 0.3: × e<sup>0.3</sup> = × 1.35</td><td class="n">0.34</td><td class="n">25%</td></tr>
+</tbody></table>
+<p style="font-size:15px;margin:10px 0 0">Many searched absences in a block pull its level down the same way. The learned weights β do the same across the county: if surveys keep finding buckthorn in forest edges, every forest-edge cell's starting odds rise. The level changes here are illustrative; the real ones come out of the fit.</p>
+</div>
+</div>
+
+<h3>2. Each observer's detection and false-report rates</h3>
+<div class="two">
+<div>
+<p><b>Weighted counting.</b> Write q<sub>c</sub> for the current chance that cell c holds buckthorn, using all evidence from everyone. Each of worker i's observations counts toward their rates in proportion to how likely the cell is to be occupied or empty:</p>
+<div class="math">detection chances D<sub>i</sub> = Σ q<sub>c</sub> × e &nbsp;&nbsp; detections H<sub>i</sub> = Σ q<sub>c</sub> × y</div><br>
+<div class="math">false-report chances F<sub>i</sub> = Σ (1 − q<sub>c</sub>) × e &nbsp;&nbsp; false reports R<sub>i</sub> = Σ (1 − q<sub>c</sub>) × y</div>
+<p>The rates then follow Beta distributions, which carry both an estimate and its uncertainty:</p>
+<div class="math">d<sub>i</sub> ~ Beta(1 + H<sub>i</sub>, 1 + D<sub>i</sub> − H<sub>i</sub>) &nbsp;&nbsp; f<sub>i</sub> ~ Beta(1 + R<sub>i</sub>, 1 + F<sub>i</sub> − R<sub>i</sub>)</div>
+<p>The 1s are the nearly flat starting guess, the same for the robot. A bench test of the robot would replace them with a tighter starting guess.</p>
+<p><b>Coverage, e.</b> This is the chance the observer effectively searched the cell. It is 1 for a full search and for any report. For a partial search with no report, it is lower, because the empty result may only mean they didn't look. Example: half coverage (a = 0.5), a worker with d = 0.6, an occupied cell, no report: e = 0.5 × 0.4 ÷ (1 − 0.5 × 0.6) = 0.29, so it counts as 0.29 of a miss, not a whole one. (This bookkeeping is the proposed way to handle coverage in variational Bayes; to be confirmed in M6.)</p>
+<p><b>Why it doesn't go in circles.</b> The map depends on the rates and the rates on the map, but cells searched by several observers pin q down without trusting any single one. The robot's independent errors break shared human blind spots. The rule "better than chance" (d &gt; f) rules out the mirror-image solution in which "present" and "absent" swap meanings.</p>
+</div>
+<div class="panel p">
+<h3 style="margin-top:0">Worked example: worker B after six cells</h3>
+<p style="font-size:15px">Full coverage everywhere (e = 1). q is the current belief for each cell from all evidence.</p>
+<div class="scroll">
+<table style="font-size:14px">
+<thead><tr><th>Cell</th><th class="n" style="text-align:right">q</th><th>Report</th><th class="n" style="text-align:right">Toward d</th><th class="n" style="text-align:right">Toward f</th></tr></thead>
+<tbody>
+<tr><td>1</td><td class="n">0.95</td><td>yes</td><td class="n">0.95 found</td><td class="n">0.05 false</td></tr>
+<tr><td>2</td><td class="n">0.90</td><td>no</td><td class="n">0.90 miss</td><td class="n">0.10 ok</td></tr>
+<tr><td>3</td><td class="n">0.85</td><td>yes</td><td class="n">0.85 found</td><td class="n">0.15 false</td></tr>
+<tr><td>4</td><td class="n">0.10</td><td>no</td><td class="n">0.10 miss</td><td class="n">0.90 ok</td></tr>
+<tr><td>5</td><td class="n">0.05</td><td>yes</td><td class="n">0.05 found</td><td class="n">0.95 false</td></tr>
+<tr><td>6</td><td class="n">0.02</td><td>no</td><td class="n">0.02 miss</td><td class="n">0.98 ok</td></tr>
+<tr><td colspan="3"><b>Totals</b></td><td class="n">H 1.85 / D 2.87</td><td class="n">R 1.15 / F 3.13</td></tr>
+</tbody></table>
+</div>
+<p style="font-size:14px;color:var(--mute);margin:6px 0 0">"Toward d" counts detection chances (q) and how many were found; "toward f" counts false-report chances (1 − q) and how many became false reports.</p>
+<p style="font-size:15px;margin:10px 0 0">d ~ Beta(2.85, 2.02), mean 0.59; f ~ Beta(2.15, 2.98), mean 0.42. Six cells are far too few, and both ranges are still very wide; cell 5, where B reported and nobody else did, counts almost entirely as a false report.</p>
+<p style="font-size:15px;margin:8px 0 0"><b>After a season</b> of, say, 200 overlapping cells with D = 40, H = 26, F = 160, R = 9: d ~ Beta(27, 15), <b>0.64 ± 0.07</b>; f ~ Beta(10, 152), <b>0.062 ± 0.019</b> (mean ± standard deviation). This narrowing is what SQ1 measures.</p>
+</div>
+</div>
+
+<h3>3. Other invasive species (later versions)</h3>
+<p>Species is already a parameter. Each species gets its own map z<sub>c,s</sub>, its own learned habitat weights and block levels, and its own seasonal curve, and explicit absences are already recorded per species. Whether each worker has separate rates per species (good at buckthorn, poor at a look-alike-prone species) or shares them across species is a later design choice.</p>
+<p class="note">The fit is checked two ways: a slower, more exact Gibbs sampler on small areas, and the M6 recovery test, where estimated rates must converge to the simulation's true rates as overlap grows.</p>
+</div></section>
+
+<section id="pomdp" class="band"><div class="wrap">
+<h2>How this maps onto the proposal's ρPOMDP</h2>
+<p>The estimator is the ρPOMDP's belief update; the look-ahead planner is an approximate solver for its policy.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Element</th><th>Proposal</th><th>Version 1 simulation</th></tr></thead>
+<tbody id="pom"></tbody>
+</table>
+</div>
+<p class="note" style="margin-top:14px">Where version 1 differs from the proposal's wording: the state includes habitat weights and block levels; an action is a whole day plan; observations include coverage; and the robot is not a "characterized sensor" by default. The proposal has not been edited.</p>
 </div></section>
 
 <section id="fair" class="band"><div class="wrap">
@@ -339,7 +487,7 @@ footer{font-size:14px;color:var(--mute)}
 </div></section>
 
 <section id="build" class="band"><div class="wrap">
-<h2>Build plan: ten milestones, each ending in something to look at</h2>
+<h2>Build plan: eleven milestones, each ending in something to look at</h2>
 <p>Milestones run in order on the Bloomington pilot area (31,071 parcels) before scaling to the whole county.</p>
 <div class="steps" id="ms"></div>
 </div></section>
@@ -417,7 +565,8 @@ document.getElementById('lg').innerHTML=leg.map(([i,t])=>`<li>${i}<span>${esc(t)
 /* Tables */
 const exp=[
  ['SQ1: identifiability','Can each worker\'s detection and false-report rates be estimated without ground truth?','Survey overlap, robot visits, spread of worker reliabilities','Error in estimated rates; how fast they converge'],
- ['SQ3: planning','Does a reliability-aware planner beat perfect-detection, current practice and random?','Planner, budget, team mix','Map accuracy vs truth (Brier, AUC, calibration), remaining uncertainty, hours'],
+ ['SQ3: planning','Does a reliability-aware planner beat perfect-detection, current practice and random?','Planner: reliability-aware or perfect-detection, each greedy or look-ahead; budget, team mix','Map accuracy vs truth (Brier, AUC, calibration), remaining uncertainty, hours'],
+ ['Look-ahead value','What does planning 5 workdays ahead gain over greedy?','Horizon, simulation budget, λ (including λ = 0), seasonal detectability on or off','As for SQ3, plus calibration visits chosen and planner computing time'],
  ['Calibration weight','How much re-survey effort is worth it?','λ','As for SQ3'],
  ['Robot value','What do robots add?','Number of robots, robot sensor quality, escort overhead; no prior vs a pre-season test','Accuracy gain per hour'],
  ['Cell size','Does the belief cell size matter?','10 / 30 / 100 m','As for SQ1 and SQ3'],
@@ -430,10 +579,11 @@ const set=[
  ['Prevalence','about 20% of habitable 30 m cells'],['Season','Apr 1 – Nov 30, weekdays minus holidays (about 167 days)'],['Workday','8 h including travel'],
  ['Organizations / workers','4 / 16, of whom 8 work each day'],['Robots','2 in a shared pool'],['Human rates','d about 0.75 (0.55–0.90), f about 0.05 (0.01–0.12)'],
  ['Robot rates','d 0.90, f 0.02; not told to the estimator'],['Robot operation','2 × 90 min batteries, 15 min setup'],['GPS error','8 m humans, 3 m robots'],
- ['Travel','OpenStreetMap roads × 1.2 for traffic, +10 min walk-in'],['Survey','20 m transects, 5 m sight radius, 0.5 m/s'],['Smoothing','150 m blocks, linked to neighbours']];
+ ['Travel','OpenStreetMap roads × 1.2 for traffic, +10 min walk-in'],['Survey','20 m transects, 5 m sight radius, 0.5 m/s'],['Smoothing','150 m blocks, linked to neighbours'],
+ ['Planner','decides once per day; 20 greedy candidate plans scored 5 workdays ahead'],['Seasonal detectability','off; when on, d × 1.0 April–September rising to × 1.25 by Oct 15, humans and robots alike']];
 document.getElementById('set').innerHTML=set.map(([a,b])=>`<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('');
 
-const simp=['One species (common buckthorn), survey only, no treatment','Each worker\'s error rates fixed for the season; later they can vary with season, location, and/or fatigue','Synthetic truth: no real infestation data to calibrate against','Native look-alike plants: built in but off by default','No pre-season robot test; robot numbers are placeholders until a robot is chosen','Cost is time only; money later','Crews may survey anywhere; jurisdiction limits later','Historical records from other organizations (SQ2) later','One season; spread over years later; possibly drone(s) later', 'Assumptions regarding field workers, workdays, and robot capabilities'];
+const simp=['One species (common buckthorn), survey only, no treatment','Each worker\'s error rates fixed for the season (an optional seasonal curve can be switched on); later they can vary with location and/or fatigue','The world doesn\'t change during the season; plans are made once per day, never changed mid-day','Synthetic truth: no real infestation data to calibrate against','Native look-alike plants: built in but off by default','No pre-season robot test; robot numbers are placeholders until a robot is chosen','Cost is time only; money later','Crews may survey anywhere; jurisdiction limits later','Historical records from other organizations (SQ2) later','One season; spread over years later; possibly drone(s) later', 'Assumptions regarding field workers, workdays, and robot capabilities'];
 document.getElementById('simp').innerHTML=simp.map(t=>`<li>${esc(t)}</li>`).join('');
 
 const ms=[
@@ -446,8 +596,23 @@ const ms=[
  ['M6','Estimator with unknown error rates','estimated rates converge to the true ones as overlap grows: first SQ1 result'],
  ['M7','Robots, team formation, budgets','team rules hold in every plan'],
  ['M8','Reliability-aware reward (λ), baselines, experiment runner','first SQ3 comparison on the pilot area'],
- ['M9','Whole county','a full county season runs on a laptop in acceptable time']];
+ ['M9','Look-ahead ρPOMDP planner: belief sampling, fast belief update, tree search; seasonal detectability setting','the fast update agrees with the full fit; first greedy vs look-ahead comparison on the pilot area, including λ = 0'],
+ ['M10','Whole county','a full county season runs on a laptop in acceptable time']];
 document.getElementById('ms').innerHTML=ms.map(([a,b,c],i)=>`<div class="ms${i===0?' now':''}"><div class="id">${a}</div><div>${esc(b)}</div><div class="dn">Done when ${esc(c)}</div></div>`).join('');
+
+const pom=[
+ ['S, states','presence per cell, plus each worker\'s (d, f)','presence per 30 m cell plus every observer\'s (d, f), robot included; adds habitat weights β and 150 m block levels'],
+ ['A, actions','send worker w to location q','a whole day plan: crew, teams with robots, ordered parcels, time per parcel; chosen once per day'],
+ ['Ω, observations','field observations','visits, GPS tracks, reports and explicit absences, turned into coverage a and report y per observer, cell and visit'],
+ ['T, transitions','how the state changes','none in version 1: the world is static and rates are fixed (the seasonal curve is known, not a state change)'],
+ ['O, observation model','d = P(detected | present), f = P(detected | absent)','d × s(date) × a and f × a, with s = 1 unless seasonal detectability is on'],
+ ['ρ(b, a), reward','reward based on the belief','priority-weighted bits about the map + λ × bits about the observers\' rates'],
+ ['b₀, starting belief','initial belief','land-cover classes with unknown weights; near-flat starting guesses for every rate; d > f'],
+ ['C, constraints','time, money, people','time only: 8 h days including travel, worker-hours per organization, robot battery'],
+ ['m, agents','humans and/or robots','16 workers in 4 organizations (8 out per day), 2 robots that need a human nearby'],
+ ['Belief update','implied','the joint estimator: variational Bayes each night, plus a fast local update inside the planner'],
+ ['Policy','the ρPOMDP\'s solution','online tree search over 5 workdays with greedy rollouts; greedy alone is a baseline']];
+document.getElementById('pom').innerHTML=pom.map(r=>'<tr>'+r.map((c,i)=>`<td data-l="${['Element','Proposal','Version 1 simulation'][i]}">${i?esc(c):'<b>'+esc(c)+'</b>'}</td>`).join('')+'</tr>').join('');
 }
 </script>
 </body>
