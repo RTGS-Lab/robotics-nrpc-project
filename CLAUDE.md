@@ -2,15 +2,15 @@
 
 Master's thesis (Robotics): **Joint Estimation of Observer Reliability and Invasive Species Distributions for Human–Robot Biomonitoring**. Study area: Hennepin County, MN. The proposal (`reports/proposal/main.tex`, diagram `project-statement-diagram.png`) is expected to change over the coming months.
 
-## Current phase: design finished, build not started
+## Current phase: design reopened (forward, agents-first approach); build not started
 
-We are designing an agent-based simulation in `simulation/` for preliminary testing of the proposal's sub-questions SQ1 (estimating each worker's detection/false-positive rates without ground truth) and SQ3 (adaptive, reliability-aware survey planning).
+We are designing an agent-based simulation in `simulation/` for preliminary testing of the proposal's sub-questions SQ1 (estimating each worker's detection/false-positive rates without ground truth) and SQ3 (adaptive, reliability-aware survey planning), plus the advisor's team hypothesis H-T1 (do human-robot teams beat human-only teams because robots scan first?).
 
-**Read `simulation/DESIGN.md` before continuing,** starting with its "Resume here" note. The user ended the design phase on 2026-12-06 ("for now": it may be revisited). Every question is answered, including the review of `simulation/PLAN.md` (architecture + build plan, P1–P16), which is the plan to build from. On 2026-12-10 the user added a look-ahead ρPOMDP planner and a seasonal-detectability setting to v1 (new M9; DESIGN §2.60–67); P17–P18 are decided and nothing is open. The next step is milestone M0, **but only when the user says to start**. DESIGN.md holds every decision made so far, data findings and the history of questions. Update it as decisions are made (move items from "Open questions" to "Decisions", dated).
+**Read `simulation/DESIGN.md` first, starting with its "Resume here" note, then `simulation/SPEC.md`.** On 2026-12-17, after a meeting with their advisor, the user reopened the design (DESIGN §2.68–74): the planner also chooses sampling strategies; drones are in v1 with four team conditions compared at equal cost (humans / + drone / + robot dog / + drone + robot dog); no private residential land; pilot area Eden Prairie; hypotheses must state their testability; and the design is rebuilt forwards: agents → objects → read/write (getter/setter) contracts → requirements → diagram → planner and build plan. `SPEC.md` is the first draft of that. **Questions F1–F32 and F24a (DESIGN §6) are waiting for the user** (F7, F24 answered; F11, F15 partly). `simulation/PLAN.md` is on hold (see its §0) until SPEC §9 step D6 re-derives it. DESIGN.md holds every decision made so far, data findings and the history of questions. Update it as decisions are made (move items from "Open questions" to "Decisions", dated).
 
 ## Working agreements
 
-- **Do not start a milestone (or write simulation code) until the user says to.** Work through the milestones in PLAN.md §5 in order; each ends with something the user looks at before the next one starts.
+- **Do not start a milestone (or write simulation code) until the user says to.** First finish the specification steps D1–D6 (SPEC.md §9), then work through the milestones in PLAN.md in order; each step ends with something the user looks at before the next one starts.
 - **Ask, don't assume.** When something is unclear, ask. Proposing a default with reasoning is welcome, but the user confirms it.
 - **Flexibility is a standing requirement.** Almost every decision came with "keep it configurable for the future" (observer types, spatial units, candidate filters, team rules, fixed vs. varying error rates, vicinity limits). Prefer parameters and pluggable components over hard-coded choices.
 - Commit or push only when asked.

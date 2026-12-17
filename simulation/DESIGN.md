@@ -1,13 +1,20 @@
 # Simulation design: working document
 
-Status: **design phase ended 2026-12-06 (may be revisited); no code written yet.** Started 2026-12-03.
+Status: **design reopened 2026-12-17 (session 5) for the forward, agents-first approach (§2.68–74, `SPEC.md`); no code written yet.** Started 2026-12-03; first design phase ended 2026-12-06.
 Keep this file current: when the user decides something, move it from §6 to §2 with the date.
 
-> **Resume here (as of session 4, 2026-12-10):** **the design phase is over (for now)**, as the user said on 2026-12-06. Session 4 revisited one part: v1 now gets a **look-ahead ρPOMDP planner** (new milestone M9; whole county moves to M10), plus a seasonal-detectability setting (§2.60–66), and the ρPOMDP mapping in §3 was updated (§2.67). All plan questions P1–P18 are decided (§2.42–67); nothing is open. `simulation/PLAN.md` is the architecture and build plan to follow.
+> **Resume here (as of session 5, 2026-12-17):** after a meeting with their advisor, the user **reopened the design** and changed its direction (§2.68–74):
+> - the planner also chooses **how** each agent samples a site (sampling strategies);
+> - **drones are in v1**, and four team conditions are compared at equal cost: humans only / + drone / + robot dog / + drone + robot dog (§2.75–76);
+> - no surveying of private residential land in v1 (§2.77);
+> - the pilot area is **Eden Prairie**, not Bloomington;
+> - a hypothesis to test: H0 no difference between human-only and human-robot teams; H1 robots' initial scanning makes human-robot teams better;
+> - every hypothesis needs a statement of whether and how the simulation can test it;
+> - the design is rebuilt **forwards**: agents and their capabilities first, then objects, getters/setters (who reads and writes what), requirements, a diagram, and only then the planner and build plan.
 >
-> **Do not start any milestone until the user says to.** When they do, begin with M0 (PLAN.md §5): Python 3.12 environment with `uv`, `pyproject.toml`, package skeleton `src/nrpc_sim/`, test setup. The pilot area for M1–M9 is Bloomington (`MUNIC_NM` "BLOOMINGTON" padded with spaces in the GeoJSON, written as `"MUNIC_NM":"BLOOMINGTON     "` with no space after the colon).
+> **Read `simulation/SPEC.md` first** (first draft of the agents, objects, access tables, Mermaid diagrams and hypotheses). **Questions F1–F32 and F24a (§6) are waiting for the user**, who had no time to answer most of them in session 5. Answered so far: F7, F24 (§2.75, §2.77); partly answered: F11, F15 (§2.76, §2.78); F12 was rewritten in plainer terms for a later answer. Work through SPEC.md §9 steps D1–D6 with the user; PLAN.md §0 explains which parts of the old plan are on hold. **No code, and no milestone, until the user says so.** Earlier decisions (§2.1–67) still stand unless §2.68+ revises them; whether they all carry over as defaults is F28.
 >
-> "For now" means design may be revisited: if building reveals a problem, raise it with the user and record the change here (dated) rather than silently deviating from PLAN.md.
+> Pilot area for the data: `MUNIC_NM` "EDEN PRAIRIE" padded with spaces in the GeoJSON (match the prefix `"MUNIC_NM":"EDEN PRAIRIE` with no space after the colon).
 
 ---
 
@@ -26,6 +33,8 @@ Field data never has ground truth (true invasive presence, true worker reliabili
 | Look-ahead value | What does the ρPOMDP solver gain over greedy one-day planning? | Horizon, simulation budget, λ (including λ = 0, §2.64), seasonal detectability on/off (§2.63) | As above, plus calibration visits chosen and planner compute time |
 | Calibration weight | How much re-survey effort is worth it? | λ (weight on reliability uncertainty) | As above |
 | Robot value | Gain from adding k robots | k, robot sensor quality, escort overhead | Accuracy gain per unit cost |
+| Team condition (H-T1, §2.71) | Do human-robot teams beat human-only teams at equal cost, and is it because robots scan first? | Humans only / + drone / + robot dog / + drone + robot dog (2 × 2, §2.75), at equal cost (§2.76); drone and robot accuracy, speed, canopy effect; scout vs parallel use | Map accuracy at equal cost; break-even region; SPEC §8 |
+| Sampling strategy (§2.68) | Does choosing how to search each site help? | Strategy menu, fixed vs planner-chosen, patch model | As above |
 | Cell size | Effect of belief cell size on SQ1/SQ3 | 10 / 30 / 100 m | As above |
 | Misspecification (later) | Fixed-rate estimator vs. truly varying rates | Varying true rates | Estimation error |
 | Prior informativeness (later) | Effect of the starting belief | b0 variants | As above |
@@ -37,7 +46,7 @@ Field data never has ground truth (true invasive presence, true worker reliabili
 All decided 2026-12-03 unless noted.
 
 1. **Scope:** SQ1 + SQ3 first.
-2. **Observer types:** humans and quadruped robots in v1. UAVs were only an example: don't implement them, but adding UAVs or other observers later must be straightforward.
+2. **Observer types:** humans and quadruped robots in v1. UAVs were only an example: don't implement them, but adding UAVs or other observers later must be straightforward. *(Revised 2026-12-17 by §2.69: drones are now in v1.)*
 3. **Spatial units:** two layers. **Parcels** are the units of assignment, cost and access. **Grid cells** hold the belief map. It must be possible to switch to all-parcels or all-cells later.
 4. **Candidate parcels:** all parcels in v1. Filters must be easy to add later (e.g. public land only, suitability threshold).
 5. **Master parcel set:** `county-parcels.geojson` (the larger file), slimmed down by a one-time preprocessing step (§4).
@@ -92,7 +101,7 @@ Decided 2026-12-04 (session 2, answers to the first follow-ups):
 27. *(Superseded in part by §2.33: road routing is now the v1 default; this formula stays as the fallback.)* **v1 travel time (Q6a):** straight-line distance × **detour factor** (default 1.3) ÷ **average driving speed** (default 40 km/h), plus a fixed **park-and-walk-in time** per site (default 10 min). Workers **walk** between parcels closer than a threshold (default 500 m, 4 km/h). All settings. The user accepted this as "decent enough" for v1, after the caveats in Q6b. Realistic road travel (OpenStreetMap + routing) is a later option behind the same travel interface.
 28. **Calendar (Q8a):** **weekdays minus holidays** (~167 days, April–November). Hours per day, and how often crews actually go out, must be adjustable; worker availability (§2.32) covers "not everyone is out every day". Weather loss is an optional setting.
 29. **Robot parameters (Q11a):** all robot parameters are adjustable settings. Placeholder defaults: d_R = 0.90, f_R = 0.02, 90 min battery packs, 2 per day, 10 min swap, 15 min setup and teardown, 0.5 m/s survey speed, no access to open water or deep wetland. The **estimator knows the operating parameters** (battery, swap, setup, speed) **but not the detection and false-positive rates**. Whether it starts with a narrow prior or nothing at all is open (Q11b).
-30. **Movement (Q12a):** **path-based visits are the default**. The planned path inside a parcel is a set of parallel transects, **default spacing 20 m** for humans (setting).
+30. **Movement (Q12a):** **path-based visits are the default**. The planned path inside a parcel is a set of parallel transects, **default spacing 20 m** for humans (setting). *(Revised 2026-12-17 by §2.68: transects are now one sampling strategy among several, chosen by the planner.)*
 31. **Ground-truth prevalence (Q10a):** target ~20% of habitable 30 m cells occupied, solved for automatically, was not objected to. **Clump size was challenged** (see Q10b): the user has seen patches ~10 m wide, so a single 250 m scale is wrong.
 32. **Organizations and crews (Q14):** workers belong to **different organizations, each with its own depot and budget**. There is a **pool of workers larger than the number out on any day**. Defaults: **16 workers** across several organizations, **8 in the field per day**, **2 robots**. All counts adjustable. How the daily 8 are chosen, and what a budget means, is open (Q14a).
 
@@ -150,6 +159,8 @@ How the proposal's ρPOMDP tuple (S, A, Ω, T, O, ρ, b0, C, m) appears in the v
 | **m** | α agents (humans and/or robots) | 16 humans in 4 organizations (8 out per day), 2 robots in a pool; a robot needs a human nearby | §2.9, §2.32, §2.40 |
 | Belief update | Implied by the POMDP | Variational Bayes over all records, nightly, warm-started; a Gibbs check on small areas. A fast local "what-if" update inside the planner. | §2.51, §2.60 |
 | Policy | Solution of the ρPOMDP | Online tree search (ρPOMCP / PFT-DPW style), 5-workday horizon, greedy rollouts. The greedy one-day policy is a baseline. | §2.60–62 |
+
+> **To update (2026-12-17, §2.68–69):** **A** now also includes the sampling strategy per agent per site and the team makeup; **m** includes drones; **Ω** includes drone and dog flags (F12). The table is rewritten once SPEC.md settles.
 
 **Where v1 differs from the proposal's wording** (the proposal has not been edited):
 - S gains β and block levels.
@@ -258,6 +269,76 @@ None at the moment. Cell size was confirmed 2026-12-03 (§2.18). Reasons recorde
 ---
 
 ## 6. Open questions
+
+### Forward-approach questions F1–F32 (raised 2026-12-17, session 5; waiting for the user)
+From the advisor meeting (§2.68–74). The user had no time to answer in session 5; answer in a later session, in any order. Each has a proposed default where Claude has one. Section references point to `SPEC.md`.
+
+**A. Sampling strategies (SPEC §4)**
+- **F1. Which strategies in v1?** Draft menu: parallel transects, random exploration, habitat-guided meander, edge following, hotspot-directed, drone lawnmower, robot sweep. Note: the Figure 3 example in `diagrams/overview.html` *is* parallel transects. Its wobbles, the walk around the pond and the early stop are the realistic deviations that the field engine adds to **every** strategy. Did you and your advisor see it as a separate strategy ("transects as actually walked") or as the transect strategy? Proposed v1: transects, random exploration, hotspot-directed, drone lawnmower; the rest later.
+- **F2. Strategy per agent or per team?** Per agent allows "drone lawnmower, then humans hotspot-directed, dog sweeps the rest" within one site task. Proposed: per agent. Are a strategy's parameters (e.g. spacing 10 vs 20 m) also chosen by the planner, or fixed per strategy? Proposed: a few preset variants per strategy (e.g. "transects 20 m", "transects 10 m"), so the menu stays small.
+  - **F2a. Revisits of a large parcel** (raised in chat before the meeting): when a visit runs out of time, does the next visit (a) resume where the last stopped, (b) start at random, (c) go where the belief says most is to be learned, or (d) are very large parcels split into smaller access units at preprocessing? Proposed: (a) for transects, as a setting.
+- **F3. Does the strategy change detection itself?** Proposed: no. The worker's d and f stay the same; strategies differ only in *where* the worker looks and how much ground is covered. Alternative: e.g. random exploration has lower d (less systematic attention). If yes, the estimator would need to know the strategy per visit.
+- **F4. Will real crews follow a recommended strategy?** If the phone app will show it, the record format gets a `strategy` field (drafted in SPEC §3.9), and compliance (how closely the track follows the plan) becomes a property of each human.
+- **F5. The planner's fast internal model.** Look-ahead needs to evaluate thousands of hypothetical days quickly (§2.60), so it can't simulate full paths. Proposed: each strategy also provides a cheap **coverage summary** (e.g. "after t minutes, this share of the site's cells is searched, at this coverage"), precomputed per site and strategy. OK?
+
+**B. Team conditions and drones (SPEC §2, §3.6, §5)**
+- **F6. Wording.** "Treatments at the site level" is read as **experimental conditions (team makeup)**, not herbicide treatment. SPEC calls them *conditions*. Correct?
+- **F7. Add "humans + robot dog" (no drone)?** *Answered 2026-12-17: yes, four conditions (§2.75).* With only the three listed conditions, the dog's effect can't be separated from the drone's. A full 2 × 2 (drone yes/no × dog yes/no) can.
+- **F8. What varies "at the site level"?** Two readings:
+  1. **Fleet level:** a run's equipment pool decides the condition (e.g. a whole season with no drones vs with drones). Each condition is a separate set of runs, then compared.
+  2. **Site level:** in one run, the planner picks the makeup per site (drone where the canopy is open, dog under closed canopy).
+
+  Proposed: both. The fleet sets what's available (the experiment's condition); the planner decides per site within that. Plus a "forced" setting that makes every site task use one makeup, for the clean H-T1 comparison.
+- **F9. When does the drone fly?** (a) Same day, same team: it flies first and the humans then work the flags. (b) A separate earlier campaign, e.g. drones fly many sites during leaf-off in April, producing a hotspot layer the planner uses all season. (c) Both. Proposed: (c), with (a) as the default because it matches "identifies hotspots ahead of time" within a team.
+- **F10. Drone sensing model.** The proposal argues drones can't see buckthorn in the understory. But buckthorn holds green leaves longer than natives, so leaf-off windows (early spring, late fall) may make it visible from above. Proposed: drone detection d_D = base rate × canopy openness (from land cover) × season factor; false flags at rate f_D; output = hotspot points with a confidence score. All placeholders, swept in experiments. Do you or your advisor have a drone and camera in mind, or a source for numbers?
+- **F11. Drone operations.** *Partly answered 2026-12-17: the user confirmed Flying Cloud Airport is in Eden Prairie, so airspace limits must be modeled (§2.78). The rest is open.* Placeholders needed: flight time per battery (~25–40 min is typical for small drones, unverified), batteries per day, setup time, altitude and footprint, speed. Rules:
+  - Does a human have to pilot, and do pilot hours count against the budget? Proposed: yes and yes.
+  - FAA Part 107 (visual line of sight, ≤ 400 ft, not over people) and **controlled airspace: Flying Cloud Airport is in Eden Prairie** (confirmed by the user), so parts of the pilot area may need authorization or be no-fly. Proposed: an airspace layer per area (no-fly / authorization needed / free) as a setting. Possible source: the FAA's UAS Facility Maps, which give maximum authorized altitudes near airports (from memory; verify). Still open: should the layer be no-fly, or "allowed with an authorization delay" (e.g. the planner must request it days ahead)?
+- **F12. What happens to a drone's or robot dog's flag?** *(Rewritten 2026-12-17 at the user's request; waiting for an answer.)*
+  - **Background.** A flag is the drone or dog saying "probably buckthorn about here", with a confidence. It is not certain: the drone can be wrong (a false flag) and can miss things (no flag where there is buckthorn). The question is what the system does with a flag **besides** telling the humans where to walk.
+  - **(a) Guidance only.** The flag only steers humans. The belief map changes only from what humans (and dog *reports*, if the dog makes reports) record. If no human ever visits a flagged spot, the map ignores the flag.
+  - **(b) Guidance and evidence.** The flag also counts as evidence in the map, like a report from one more observer whose reliability is unknown and learned, exactly as for each human (SQ1).
+  - **Worked example** (made-up numbers). Cell X starts at 20% chance of buckthorn. The drone flags it.
+    - *No human visits X this week.* Under (a) X stays at 20%. Under (b) X rises, say to 45%, by how much depending on how reliable the drone has proven so far.
+    - *A human then searches X and finds nothing.* Under (a) X drops, say to 8%, from the human's search alone. Under (b) the map weighs the flag against the search, say to 12%. The disagreement is also **data about reliability**: if the drone's flags keep failing to be confirmed by humans, its false-flag rate is estimated high and later flags count less. Under (a) nobody ever measures how good the drone is.
+  - **Trade-offs.** (b) uses all the information, learns the drone's and dog's accuracy (which H-T1 depends on), and lets the planner value a scouting flight in the same reward units as a human visit (F31). But it needs a model of what a flag means (how far off its position can be, how big an area it speaks for, what its confidence means), and an error in that model biases the map. (a) is simpler and safer, but wastes information.
+  - **Proposed:** (b) as the default, with (a) as a switch, so the two can be compared.
+- **F13. The robot dog's role.** It was the independent reference observer (§2.35, §2.41). H-T1 casts it as an initial scanner. Should the planner be able to use it as (a) scout, (b) parallel searcher, (c) calibration overlap with humans, or any of these per site task? Proposed: any, as strategies. Note: its default speed (0.5 m/s) equals the human default, so as a scout it is only useful if it's cheaper per hour, more accurate, or works while humans do something else. Should its speed or cost differ?
+- **F14. On-site reaction rules** (§2.72: the planner decides, agents react on site). Draft rules:
+  - humans visit drone or dog flags first (nearest first), search a radius around each, then resume their strategy;
+  - a human who confirms or rejects a flag records it (this is free calibration data for the drone's and dog's rates).
+
+  Can on-site rules use the belief map (e.g. "search where the map is most uncertain"), or only what the team sensed today? Proposed: only what the team sensed today plus public land cover, so the planner stays the only user of the belief. Is "verify a flag" its own action?
+- **F30. Team rules with drones.** One drone per team at most? Does the pilot have to stay with the drone (no searching while flying)? Can one human pilot a drone and escort a dog? Proposed: ≤ 1 drone per team; the pilot doesn't search while flying; a pilot may also escort.
+
+**C. Hypotheses and testability (SPEC §8)**
+- **F15. "Better" at what cost, by which metric?** *Partly answered 2026-12-17: yes, compare at equal cost (§2.76). Still open: which cost measure, and which metric.* Adding a robot adds effort, so a fair test compares at equal cost. Options: equal human-hours (robots free), equal total hours, or equal money (needs the money add-on, §2.19). Primary metric proposed: end-of-season priority-weighted Brier score of the belief map; secondary: AUC, share of high-priority patches found, time to reach a target accuracy. Which does your advisor prefer?
+- **F16. Which H-T variants?** Human-only vs (a) any robot, (b) drone, (c) dog, (d) both, (e) interaction. Proposed: the 2 × 2 of F7 with (b), (c) and the interaction.
+- **F17. Statistics.** What is the smallest difference in the primary metric that would matter in practice? With enough simulated seasons, any tiny difference is "significant", so an effect size threshold is needed, and "no difference" is shown with an equivalence test. Proposed: paired seeds, effect sizes with 95% intervals; 30–50 seeds per condition to start (to be adjusted after a power check).
+- **F18. Framing.** SPEC §8 classifies H-T1 as **conditionally testable**: the simulation gives a break-even map ("holds when drone detection under the real canopy exceeds X"), not a yes or no, because the result depends on assumed robot numbers. The simulation can also size a field trial (power analysis). Does this framing suit you and your advisor for the thesis?
+- **F19. Hypothesis list.** SPEC §8.2 drafts H-T1, H-T2, H-SQ1a, H-SQ1b, H-SQ3, H-LA, H-S. Note: the proposal's SQ1 hypothesis (detection varies with density, time, fatigue) is **not testable in simulation**, because the simulation only contains the variation we program; the testable version is "the estimator recovers per-worker rates" (H-SQ1a) and "copes when rates vary" (misspecification). Add, drop or reword any?
+- **F20. Proposal.** Should the hypotheses (H-T1 especially) and the drone condition go into `reports/proposal/main.tex` now, or wait until the spec settles? Claude has not edited the proposal.
+- **F31. Reward for scouting.** A drone pass finds nothing directly; it produces flags that make human time more productive. For the planner to choose scouting, the reward must value it: the expected information from flags (if F12 b) plus the better use of human time. Proposed: comes out of the same expected-information reward if flags are observations; otherwise a separate term is needed. Revisit after F12.
+
+**D. The agents-and-objects model (SPEC §1–3, §5–7)**
+- **F21. Agent or object?** Proposed: Planner, HumanWorker, Drone, RobotDog are agents. Organization is an object in v1 (later an agent that sets schedules or jurisdiction). Estimator is a component, kept apart from the planner so real data can use it. Agree?
+- **F22. Parcel as an object.** SPEC §3.2 drafts its properties. Parcels and cells are linked many-to-many (a cell can straddle parcel boundaries) rather than parcels "containing" cells. Correct, or should a parcel own its cells (cells clipped at parcel boundaries)?
+- **F23. Actions.** Draft list in SPEC §5.2. Treatment (spraying) stays **later** (§2.20), but it is defined in the action interface and disabled in v1. Treatment changes the truth, so it needs a dynamic world. Should spray drones be considered as a future capability too?
+- **F24. Access permission.** *Answered 2026-12-17: no private residential land in v1, for now (§2.77).* Crews can't walk into private yards without permission. So far every parcel is a candidate (§2.4), including the ~59% residential parcels in Eden Prairie. Add an `access_permission` property (public / with permission / none) in v1, e.g. "public land only" by default? Drones may fly over some land they can't walk on.
+  - **F24a. What exactly is allowed land?** (new, 2026-12-17) Options:
+    1. **public owners only:** city, county, park district, state, federal, Metropolitan Council, school district, watershed district (from the derived owner category);
+    2. option 1 **plus private non-residential** land: commercial, industrial, homeowners'-association common areas (506 "COMMON AREA" parcels in Eden Prairie), large private natural holdings;
+    3. **everything except residential tax classes** (residential, condominium, townhouse, zero-lot-line, vacant residential).
+
+    Proposed: option 1 as the default, with the others as settings. Related:
+    - May a **drone fly over** private land it can't walk on? Proposed: no in v1 (privacy, and Part 107's "not over people"), as a setting.
+    - **Scoring:** buckthorn on private land still exists in the truth, and the map can still estimate it through spatial smoothing. Should the main metric cover only allowed land (what managers can act on) or all land? Proposed: allowed land as the primary metric, all land as a secondary one.
+- **F25. Sensing beyond presence.** Should any agent type sense more than presence, absence and size class, e.g. density, plant height, look-alike species, or treatment status (SQ2-style management state)? Proposed: not in v1; the property tables leave room.
+- **F26. Time inside a day.** On-site reactions (humans going to flags as they appear) need a within-day clock. Options: (a) **event-driven** (the simulation jumps from event to event: arrive, flag, battery swap); (b) fixed ticks (e.g. every 5 s); (c) an agent-based framework such as Mesa. Proposed: (a), written by us and kept small; (c) adds a dependency without much gain at this scale. Note: this is an implementation question, to settle before M0.
+- **F27. Why Eden Prairie?** Is there a partner (e.g. the city of Eden Prairie, which owns 557 parcels there, or Three Rivers) who could provide real depots, site lists or current practice? Those would replace the placeholders in §2.40 and §2.46.
+- **F28. Earlier decisions.** Proposed: every decision in §2.1–67 stays as a default unless the forward re-derivation changes it, and changes are recorded here with dates. Agree, or should any area be reopened entirely?
+- **F29. Build order.** Proposed: the build also goes forwards: M0 environment; then agents and objects with their access contracts, tested on one toy parcel; then the world; then field interactions (including drones, dogs and strategies); then the estimator; then the planner. Final order is settled at SPEC §9 step D6.
+- **F32. Audience.** Is SPEC.md (and the polished HTML diagram) meant for your advisor too? If yes, Claude will keep it more formal and self-contained.
 
 ### Land-cover follow-ups
 - **L1. MLCCS → habitat lookup table.** *Decided (2026-12-03), see §2.17:* the values below are accepted as defaults and must live in an editable configuration file.
@@ -409,11 +490,13 @@ Raised 2026-12-04. The user will review and answer them in a later session. Reco
   - Claude explained the estimator with worked examples: it is the ρPOMDP's **belief update**. The v1 planner was a greedy one-day policy, not a ρPOMDP solver. Claude also mapped the proposal's tuple onto the design: same S and O (plus β and block levels, and coverage), static T, ρ used by the planner.
   - The user wanted a full ρPOMDP solver in v1. Claude explained greedy vs look-ahead (worked example: a calibration visit that loses today but pays off later), why exact solving is impossible at this size, online tree search, and what changes in PLAN.md. The user answered all five follow-ups (§2.60–64). Raised P17–P18.
   - Second round: the user answered P17 (a), accepted P18 for now (values must stay editable; robots get the same curve), and had Claude replace the outdated tuple mapping in §3 (§2.65–67). Nothing is open.
+- **2026-12-17, session 5:** the user asked whether parcels are the planner's areal unit (yes: access units, with partial coverage of large parcels; Claude raised the revisit gap, now F2a). The user then reported a meeting with their advisor: sampling strategies chosen by the planner, drone team conditions, Eden Prairie, hypothesis H-T1, testability, and a forward, agents-first design with getters/setters and a UML-like diagram. Claude asked four meta questions (answered, §2.74), verified Eden Prairie in the parcel data (§2.70), wrote `SPEC.md` (first draft), revised `PLAN.md` (§0) and recorded F1–F32 for a later session.
+  - Second round: the user answered F7 (four conditions), F15 in part (equal cost), F24 (no private residential land; Claude asked which of two readings was meant) and confirmed Flying Cloud Airport (F11, part) (§2.75–78). F12 was rewritten with a worked example; F24a added. The user asked how to render Mermaid diagrams (answered in chat: a VS Code extension or GitHub; nothing installed).
 
 Decided 2026-12-06 (session 3, answers to PLAN.md §7):
 
 42. **Python environment (P1):** `uv`.
-43. **Pilot area (P2):** **Bloomington**. Checked in the parcel data (2026-12-06): 31,071 parcels with `MUNIC_NM` = BLOOMINGTON, among them Three Rivers Park District (9 parcels; Hyland), federal and U.S. Fish & Wildlife (MN Valley refuge), state, county, school-district and ~500 city-owned parcels, plus residential land. The clip area is a setting, so another pilot area can be chosen later.
+43. **Pilot area (P2):** **Bloomington**. *(Revised 2026-12-17 by §2.70: Eden Prairie.)* Checked in the parcel data (2026-12-06): 31,071 parcels with `MUNIC_NM` = BLOOMINGTON, among them Three Rivers Park District (9 parcels; Hyland), federal and U.S. Fish & Wildlife (MN Valley refuge), state, county, school-district and ~500 city-owned parcels, plus residential land. The clip area is a setting, so another pilot area can be chosen later.
 44. **Default error rates (P3):** accepted. Humans: d_i ~ Beta with mean 0.75 (range ~0.55–0.90), f_i ~ Beta with mean 0.05 (range ~0.01–0.12); GPS error sd 8 m for humans, 3 m for robots. **All must be changeable** in `observers.yaml` (distribution type, mean, spread, or a fixed value per worker).
 45. **Explicit absences (P5):** the real phone app records **explicit absence entries in addition to the GPS track**. The record format and the simulated field output must therefore support explicit "searched, none found" records, not only absence implied by the track. What exactly one absence entry covers is open (PLAN.md P13).
 46. **"Current practice" baseline (P8):** the user doesn't know how organizations choose sites and has no access to their site lists. Use Claude's placeholder: each organization works through its own high-priority sites in a fixed rotation, never revisiting within the season. It must be a replaceable, configurable baseline.
@@ -461,3 +544,24 @@ Decided 2026-12-10 (session 4, second round):
 
     **Robots get the same curve** as humans by default, but the curve is a per-observer-type setting. The user: these values must be **updatable later**, so all of them (dates, multipliers, cap, the curve for d and f, the spring bump) live in an editable per-species config file, not in code. Placeholder values, not from a source; verify with MDA/DNR.
 67. **ρPOMDP mapping in §3 replaced** with the updated table, at the user's request. The original component list stays below it because other sections cite its items.
+
+Decided 2026-12-17 (session 5, after the user's meeting with their advisor):
+
+68. **Sampling strategy is a planner decision** (advisor item 1). The path an agent takes inside a site can vary, and this is a parameter in itself: transects, the Figure 3 example in `diagrams/overview.html`, random exploration, etc. The system should **recommend how** humans and robots sample each site. Strategies are pluggable; draft menu in SPEC §4. Revises §2.30. Open details: F1–F5, F2a.
+69. **Team conditions, compared at the site level** (advisor item 2): humans only; humans + drone (the drone identifies hotspots ahead of time, which requires assumptions about its accuracy); humans + drone + robot dog. **Drones are in v1** (revises §2.2). SPEC calls these *conditions* to avoid confusion with herbicide treatment (F6). Open details: F6–F14, F30.
+70. **Pilot area: Eden Prairie** (advisor item 3; revises §2.43). Checked in the parcel data 2026-12-17: **22,957 parcels** with `MUNIC_NM` EDEN PRAIRIE; summed `ShapeSTArea` ≈ 93 km² (stacked condos inflate this a little; 3,409 condominium parcels), so on the order of 10⁵ belief cells, similar to Bloomington. Owners (counted by keyword in `OWNER_NM`, names not stored): City of Eden Prairie 557 parcels, names containing "Hennepin" 124, Metropolitan Council 49, Three Rivers Park District 24, State of Minnesota 12, school 11, United States 8 (of which Fish and Wildlife 5). Tax classes: 13,483 residential, 3,250 condominium, 2,892 townhouse, 826 vacant land-residential. The clip area stays a setting.
+71. **Hypothesis H-T1** (advisor item 4): **H0:** no difference between human-only teams and human-robot teams. **H1:** human-robot teams are better, because robots are better for initial scanning and so determine where humans should spend their effort. Draft analysis in SPEC §8; open details F15–F18.
+72. **Testability must be stated for every hypothesis** (advisor item 5): whether and how the simulation can test it. Draft in SPEC §8 (three kinds: testable, conditionally testable, not testable in simulation). Open: F18–F20.
+73. **Forward, agents-first design** (advisor item 6). Define each agent type (planner, humans, drones, robot dogs) with its sensing and action capabilities; no action until an agent reaches a parcel (example action: spraying a weed with herbicide); parcels and other things as objects; data, methods, getters and setters for each; requirements about which agent does what, based on the getters and setters; a UML-like diagram showing composition and relationships. **The design phase is reopened**; M0 waits until the spec is done and the user says to start. Work plan: SPEC §9 (D1–D6).
+74. **How the spec is written (meta questions, answered 2026-12-17):**
+    - **Diagram:** Mermaid in Markdown as the working source; a polished HTML version later, once the model settles.
+    - **Getters and setters:** property tables per class, listing type and units and **who may read and who may write** each property (this also defines the information boundary). Methods as plain-language signatures. No class stubs.
+    - **Agent autonomy:** the planner decides (sites, teams, strategies); field agents **react on site** with simple rules (e.g. go to flagged hotspots first).
+    - **Documents:** new `simulation/SPEC.md` for agents, objects, requirements, diagrams and hypotheses; `PLAN.md` gets a forward roadmap (§0) with its old component sections on hold; DESIGN.md keeps every past decision and marks revisions.
+
+Decided 2026-12-17 (session 5, second round):
+
+75. **Four team conditions (F7):** humans only; humans + drone; humans + robot dog; humans + drone + robot dog. That is a 2 × 2 design (drone yes/no × dog yes/no), so the drone's and the dog's effects, and their interaction, can be separated. Extends §2.69.
+76. **Equal cost (F15, part):** team conditions are compared **at equal cost**, so a robot can't win just by adding effort. Which cost measure (human-hours, total hours, money) and which primary metric are still open (F15).
+77. **No private residential land in v1 (F24):** crews don't survey private residential parcels, "for now"; this may change. It is the first entry in the candidate filter chain (revises §2.4, where the chain was empty in v1), so it stays a setting. What exactly counts as allowed land, drone overflight and scoring are open (F24a).
+78. **Flying Cloud Airport (F11, part):** the user confirmed that it is in Eden Prairie. Drone operations near it are limited by controlled airspace, so the simulation needs an airspace layer (no-fly or authorization needed) for drones. The rest of F11 is open.

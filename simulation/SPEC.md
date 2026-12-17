@@ -1,0 +1,488 @@
+# System specification: agents, objects and hypotheses (forward approach)
+
+Status: **first draft, 2026-12-17 (session 5). Nothing here is decided** except items marked *(decided)*, which cite `DESIGN.md` §2. Questions for the user are **F1–F32 and F24a in `DESIGN.md` §6** (F7 and F24 answered; F11 and F15 partly), and each section below names the ones that affect it. No code. This file is specification only.
+
+**Why this file exists.** After the user's 2026-12-17 meeting with their advisor (DESIGN §2.68–76), the design is rebuilt **forwards**. The old plan started from the goal (planner and estimator) and worked back to the workers. The new approach goes the other way:
+1. define each **agent type** and what it can sense and do;
+2. define the **objects** they act on (parcels, patches, plans, records…);
+3. give every object's properties a **getter/setter contract**: who may read each property and who may write it;
+4. derive **requirements** from those contracts;
+5. draw how everything is **composed and related**;
+6. state the **hypotheses** and how the simulation can, or cannot, test them;
+7. only then re-derive the components and milestones in `PLAN.md`.
+
+How to read the access tables: see §3.1. The diagrams are Mermaid (text in this file, rendered by GitHub and VS Code). A polished HTML version comes once the model settles (DESIGN §2.73).
+
+---
+
+## 1. Vocabulary
+
+| Term | Meaning here |
+|---|---|
+| **Agent** | Something that **decides or acts over time**: the planner and the field agents (humans, drones, robot dogs). |
+| **Field agent** | An agent with a body in the world: it travels, and once **on site** it can sense and act. |
+| **Object** | Passive data that agents read or change: parcels, patches, plans, records, the belief map. |
+| **Component** | Machinery that isn't an agent in the story but does work: the field engine, the estimator, travel, metrics. |
+| **Site** | One **access unit** (a parcel, or merged stacked condo parcels, DESIGN §2.48) as the destination of a site task. |
+| **Site task** | One team's assignment at one site: arrival, time budget, who does what, and the **sampling strategy** for each agent. |
+| **Sampling strategy** | *How* an agent searches a site: transects, random exploration, hotspot-directed… (§4). Chosen by the planner *(decided, §2.68)*. |
+| **Team condition** | The experimental treatment for team makeup, four conditions in a 2 × 2 design: humans only, humans + drone, humans + robot dog, humans + drone + robot dog (§2.69, §2.75). Called *condition* in this file so it isn't confused with herbicide *treatment* (an action, §5). See F6. |
+| **Truth** | Everything the world generator creates and nobody in the field or the planner can see: patch polygons, true error rates, the reclassified land cover. |
+
+---
+
+## 2. Catalog (draft)
+
+### 2.1 Agents
+
+| Agent | Role | Decides | Notes |
+|---|---|---|---|
+| **Planner** | Allocates crews, equipment and strategies to sites, once per day (§2.61). | Who works; teams; which sites, in which order; time per site; strategy per agent per site; which team condition to use where (F8). | Reads only public layers, the belief, observer posteriors and resources. Greedy + look-ahead (DESIGN §2.60). |
+| **HumanWorker** | Main sensor; future actuator (treatment). | On site only: simple **reaction rules** (§2.72), e.g. visit flagged hotspots first, then resume its strategy. | Hidden true (d, f). Can pilot a drone (F11) and escorts robot dogs (§2.9). |
+| **Drone (UAV)** | Aerial pre-scan: flags likely hotspots ahead of humans (§2.69). | Follows its flight plan; no on-site decisions in the draft. | **New in v1** (revises §2.2). Detection depends on canopy and season (F10). Needs a pilot within line of sight (F11). |
+| **RobotDog (quadruped)** | Ground scan under canopy; scout and/or reference observer (F13). | Simple rules: follow its strategy; flag. | Existing robot parameters (DESIGN §2.29); must stay within 500 m of its human (§2.9). |
+
+Not agents in the draft (F21):
+- **Organization** is an object (budget, workers, depot). In v1 it makes no decisions; later it could set availability or jurisdiction.
+- The **Estimator** is a component. It turns records into belief and must be usable with real data, so it's kept apart from the planner.
+
+### 2.2 Objects
+
+| Object | What it is | Composed of / linked to |
+|---|---|---|
+| **StudyArea** | The clipped area (Eden Prairie in the pilot, §2.70). | Owns AccessUnits, the Grid, LandCover, Depots, RoadNetwork. |
+| **AccessUnit (site)** | A parcel, or merged stacked condo parcels. | Lists PIDs; overlaps many Cells (with an area fraction); snaps to one road node. |
+| **Cell** | 30 m belief cell (§2.18). | Belongs to one Block; overlaps one or more AccessUnits. |
+| **Block** | 150 m smoothing block (§2.56). | Groups 5 × 5 Cells. |
+| **LandCoverPolygon** | MLCCS polygon (`C_NUM`). | Public version vs truth version (10% reclassified, §2.47). |
+| **Depot** | Daily start and end point of an organization. | Belongs to an Organization. |
+| **Organization** | Employer with a season budget (§2.37). | Has HumanWorkers, a Depot and a Budget; owns equipment later (§2.40). |
+| **EquipmentPool** | Drones and robot dogs available on a day. | Shared pool in v1 (§2.40); per-organization later. |
+| **World (truth)** | Hidden ground truth for one run. | Owns Patches, the truth land cover and (optionally) the look-alike layer. |
+| **Patch** | One buckthorn patch polygon (§2.39). | Belongs to World; lies in one or more Cells and AccessUnits. |
+| **SamplingStrategy** | Pluggable rule that turns (site, agent, time budget, inputs) into a **planned path** (§4). | Referenced by an AgentTask. |
+| **DayPlan** | The planner's output for one day. | Owns Teams; each Team owns an ordered list of SiteTasks. |
+| **Team** | Humans + equipment working together that day. | Members: HumanWorkers, Drones, RobotDogs; checked against team rules (§2.9). |
+| **SiteTask** | One team at one site. | Owns AgentTasks (one per member: strategy, start offset, time budget), plus the order between them (e.g. drone first). |
+| **Path** | Planned path → actual path (truth) → recorded track (with GPS error). | Produced by the field engine for one AgentTask. |
+| **Observation records** | Visit, TrackPoint, Report, Flag, Absence (the real-data interface, PLAN §3.7). | Written once, never edited (R4). |
+| **Belief** | P(buckthorn in cell), habitat weights β, block levels. | Written only by the Estimator. |
+| **ObserverPosterior** | Beta posteriors for one observer's (d, f), including drones and robot dogs. | One per observer. |
+| **Calendar, TravelModel, Config, RandomStreams** | Settings and shared services. | Read-only during a run. |
+
+---
+
+## 3. Properties and access (the getter/setter contract)
+
+### 3.1 How to read the tables
+
+Each property lists **who may read it** (has a getter) and **who may write it** (has a setter). Roles:
+
+| Code | Role |
+|---|---|
+| **C** | Configuration and preprocessing: set once before the run starts, then read-only. |
+| **W** | World generator (creates the truth). |
+| **F** | Field engine: simulates what physically happens (movement, what is in sight, detection draws). The only runtime part that reads truth. |
+| **A** | The agent's own on-site reaction rules. They see only what the agent and its team have sensed today, never truth. |
+| **P** | Planner. |
+| **E** | Estimator. |
+| **M** | Metrics and logging (reads everything, writes nothing back into the simulation). |
+| **all** | Everyone. |
+
+"Hidden" means truth: readable only by **F** and **M**. The tables are drafts; types and units are placeholders.
+
+### 3.2 AccessUnit (site)
+
+| Property | Type / units | Read | Write | Notes |
+|---|---|---|---|---|
+| id, pids | str, list[str] | all | C | Stacked condos merged (§2.48). |
+| geometry, area, habitable_area | polygon, m², m² | all | C | Habitable = 1 − impervious share (L1). |
+| owner_category | enum | all | C | Derived; no names (privacy rule). |
+| suitability, has_score | float, bool | all | C | Priority only (§2.13). |
+| landcover_fractions | dict[C_NUM → share] | P, E, A, F, M | C | Public MLCCS version. |
+| access_node | road-node id | P, F | C | §2.33. |
+| access_permission | enum (allowed / not allowed; later: with permission) | P, F, M | C | *(decided, §2.77)* no private residential land in v1; it's a candidate filter (setting). Exact definition of allowed land: **F24a**. |
+| airspace | free / authorization needed / no-fly | P, F | C | *(decided, §2.78)* needed because Flying Cloud Airport is in Eden Prairie. No-fly vs authorization: **F11**. |
+| visit_history | list[visit ids] | P, E, M | F (append) | Public record of who searched when. |
+| patches | list[Patch] | **hidden** (F, M) | W | Truth. |
+
+### 3.3 Cell and Block
+
+| Property | Type | Read | Write | Notes |
+|---|---|---|---|---|
+| id, geometry, block_id | | all | C | |
+| landcover_fractions | dict | P, E, F, M | C | Public version. |
+| overlap with AccessUnits | list[(unit, fraction)] | all | C | The only link between the two spatial layers (§2.3). |
+| truly_occupied | bool | **hidden** (F, M) | W (derived) | "At least one patch in the cell". |
+| belief p(z = 1) | float | P, A?, M | E | Can on-site rules use the belief? (**F14**) |
+
+### 3.4 Patch (truth)
+
+| Property | Type | Read | Write | Notes |
+|---|---|---|---|---|
+| id, geometry, diameter, species | polygon, m, str | F, M | W | |
+| density (later) | stems/m² | F, M | W | |
+| visible_from_above(date) | probability | F, M | W, C | Canopy- and season-dependent, for drones (**F10**). |
+
+### 3.5 Field agents: shared properties (FieldAgent)
+
+| Property | Type | Read | Write | Notes |
+|---|---|---|---|---|
+| id, agent_type, organization | | all | C | Type is declared in config, not hard-coded (R9). |
+| home_depot | Depot | P, F | C | Robots and drones: pool at any depot (§2.40). |
+| status | enum: AT_DEPOT, TRAVELING, ON_SITE, IDLE, CHARGING, DONE | P (morning snapshot), F, A, M | F | Gate for every on-site action (R2). |
+| true_position | point | **F, M** | F | The true location. |
+| recorded_position | point | E, M, A | F | True position + GPS error. |
+| current_site | AccessUnit or none | F, A, M | F | Set on arrival, cleared on exit. |
+| movement | speed (m/s), terrain access, speed factors per land cover | P, F | C | Known to the planner (§2.29). |
+| sensor_true | (d, f), sight radius or footprint, size-class noise | **hidden** (F, M) | W | Drawn per agent per run (§2.44). |
+| sensor_nominal_known | e.g. operating parameters | P, E | C | What the system is allowed to know. |
+| energy | battery minutes left (robot, drone); hours left in workday (human) | P (plan), F, A, M | F | |
+| reaction_rules | pluggable on-site policy | F | C | §2.72; **F14**. |
+| hours_used_today | h | P, M | F | Counts against the organization's budget. |
+
+### 3.6 Type-specific properties
+
+**HumanWorker**
+
+| Property | Read | Write | Notes |
+|---|---|---|---|
+| d_i, f_i (true) | F, M | W | Hidden (§2.10, §2.44). |
+| gps_sd (8 m) | F, E (as accuracy field), M | C | |
+| straying, wander | F | C | Behavior component. |
+| can_pilot_drone | P, F | C | **F11**. |
+| can_treat (later) | P, F | C | License for herbicide; v1 off. |
+
+**Drone**
+
+| Property | Read | Write | Notes |
+|---|---|---|---|
+| altitude, footprint width, ground speed | P, F | C | Placeholders (**F10**). |
+| flight time per battery, batteries per day, swap time | P, F | C | Placeholders (**F11**). |
+| true detection model: d_D(canopy, date), f_D | F, M | W | Hidden; probably far lower under leaf-on canopy (the proposal's own argument, F10). |
+| output form | hotspot points with confidence, or cell yes/no | all | C | **F12**. |
+| pilot_required, line_of_sight range | P, F | C | Rule R7. |
+
+**RobotDog**
+
+| Property | Read | Write | Notes |
+|---|---|---|---|
+| d_R, f_R (true) | F, M | W | Placeholder 0.90 / 0.02 (§2.29). |
+| battery 2 × 90 min, swap 10 min, setup 15 min, speed 0.5 m/s, no open water | P, F | C | §2.29. Speed equals the human default, which matters for H-T1 (**F13**). |
+| escort_human, max_distance 500 m | P, F | P (assign), C (limit) | §2.9. |
+
+### 3.7 Organization, EquipmentPool
+
+| Property | Read | Write | Notes |
+|---|---|---|---|
+| workers, depot | all | C | 4 × 4 (§2.40). |
+| season_budget_hours, hours_used | P, M | C, F (used) | §2.37. |
+| equipment (later) | P, F | C | Organization-owned robots or drones later. |
+| available today (pool) | P, F | C / F | Robots and drones in use or charging. |
+
+### 3.8 Plans: DayPlan, Team, SiteTask, AgentTask, SamplingStrategy
+
+| Object.Property | Read | Write | Notes |
+|---|---|---|---|
+| DayPlan.date, teams | F, M (P owns) | P | Fixed once issued; no re-planning within the day (§2.61, R5). |
+| Team.members, condition | F, M | P | Must pass the team-rule validator (R6). Drone rules: **F30**. |
+| SiteTask.site, arrival, time_budget, order | F, M | P | |
+| SiteTask.sequence | F, A | P | e.g. "drone flies first, humans start after its flags arrive" (F9). |
+| AgentTask.strategy, strategy_params | F, A | P | Picked from the configured strategy menu (R12). |
+| SamplingStrategy.planned_path(site, agent, time, inputs) | F, P (fast model) | none (pure function) | §4. |
+
+### 3.9 Observation records (append-only)
+
+| Record | Fields | Read | Write |
+|---|---|---|---|
+| Visit | visit_id, observer_id, date, start, end, site, species_searched, search_complete, **strategy** (new) | E, P, A (own team, today), M | F (or the real-data adapter) |
+| TrackPoint | visit_id, time, x, y, gps_accuracy | E, M | F |
+| Report | visit_id, time, x, y, species, present, size_class, confidence | E, P, A (own team), M | F |
+| Flag (new) | observer_id, x, y, confidence, footprint | E?, P, A (own team), M | F | Drone or dog hotspot. Is a flag an observation for the estimator? (**F12**) |
+
+### 3.10 Belief and posteriors
+
+| Property | Read | Write |
+|---|---|---|
+| Belief: p per cell, β, block levels | P, M, (A? F14) | E |
+| ObserverPosterior: Beta(d), Beta(f) per observer | P, M | E |
+| Belief samples, what-if copies | P | P (local copies only, §2.60) |
+
+---
+
+## 4. Sampling strategies (item 1 of the advisor meeting, §2.68)
+
+The planner chooses **how** each agent searches each site *(decided)*. Every strategy is a pluggable object with one job: produce a planned path from (site, agent type, time budget, inputs such as flags). The field engine then adds realistic deviations (obstacles, slower travel in dense cover, wander, straying) to give the actual path. That part is unchanged from PLAN §3.6.
+
+Draft menu (which go into v1: **F1**):
+
+| Strategy | Planned path | Good for | Parameters |
+|---|---|---|---|
+| **Parallel transects** (current default) | Back-and-forth lines along the long axis (the Figure 3 example in `diagrams/overview.html`) | Even coverage; measurable effort | spacing (20 m), orientation, start corner (see F2a: resume vs restart on revisits) |
+| **Random exploration** | Correlated random walk inside the site | A baseline; resembles unstructured walking | step length, turning spread |
+| **Habitat-guided meander** | Random walk biased toward likely habitat (public land cover, belief) | Spending time where buckthorn is likely | bias strength |
+| **Edge following** | Walk forest and woodland edges first | Buckthorn concentrates along edges (DESIGN L1 note) | buffer width |
+| **Hotspot-directed** | Visit flagged points (drone or dog), search a radius around each, then fall back to another strategy | The "scan first, then focus humans" idea behind H-T1 | search radius, order (nearest first / highest confidence first), fallback |
+| **Drone lawnmower** | Flight lines spaced by camera footprint | Drone pre-scan | altitude, overlap |
+| **Robot sweep** | Transects at robot spacing | Robot scan or calibration overlap | spacing |
+
+Open points: strategy per agent or per team (**F2**); whether a strategy changes detection probability beyond geometry (**F3**); whether real crews would follow it (**F4**); how the planner's fast internal field model represents strategies (**F5**).
+
+---
+
+## 5. Capabilities and actions
+
+### 5.1 Capability matrix (draft)
+
+| Capability | Human | Drone | RobotDog |
+|---|---|---|---|
+| Travel by road between sites | yes | carried by a human | carried by a human |
+| Move within a site | walk, all habitable land | fly; ignores ground obstacles; no-fly zones | walk; no open water or deep wetland |
+| Sense buckthorn | eyes, sight radius 5 m, understory | camera from above; good in leaf-off or open canopy, poor under leaf-on canopy (F10) | onboard sensor, sight radius 5 m, understory |
+| Report presence / explicit absence | yes | flags with confidence (F12) | flags or reports (F13) |
+| Estimate size class | yes, noisy (§2.59) | maybe (crown area) | maybe |
+| Pilot / escort | pilots drones (F11); escorts robot dogs | needs a pilot | needs an escort within 500 m |
+| Treat (spray herbicide) | **later** (§2.20) | **later?** (spray drones exist; F23) | no |
+
+### 5.2 Actions with preconditions (derived from the getters)
+
+Every on-site action requires `status == ON_SITE` and `true_position` inside `current_site` (R2). This is the advisor's rule: no action until the agent reaches a parcel.
+
+| Action | Who | Preconditions (read) | Effects (write) |
+|---|---|---|---|
+| travel_to(site) | team | status ∈ {AT_DEPOT, ON_SITE}; enough time left | status = TRAVELING → ON_SITE; time used |
+| setup / teardown | drone, dog | on site; escort or pilot present | 15 min (dog); drone setup TBD (F11) |
+| execute(agent_task) | all | on site; battery > 0; escort or pilot within range (R7) | path, track, reports or flags; energy and hours used |
+| flag(point, confidence) | drone, dog | sensing event | Flag record; visible to teammates' rules (A) |
+| react(flags) | human | rules allow it (F14) | reorder own path toward flags, within the AgentTask's time |
+| report absence (end of visit) | human (dog?) | visit ending | explicit absence entry (§2.55) |
+| swap battery | drone, dog | batteries left | time cost |
+| treat(patch) | human (later) | license; species; season | changes truth (patch removed or reduced): needs a dynamic world (T ≠ identity) |
+| return_to_depot | team | end of plan or out of time | status = DONE |
+
+---
+
+## 6. Requirements (draft, derived from §3)
+
+| # | Requirement | Comes from |
+|---|---|---|
+| R1 | Planner, Estimator and on-site rules never read hidden properties (truth). An automated import test enforces it (PLAN §1). | §3 Read columns |
+| R2 | A field agent senses or acts only when on site and inside the site's geometry. | Advisor item 6 |
+| R3 | Only the field engine (or the real-data adapter) writes observation records. | §3.9 |
+| R4 | Records are append-only: never edited after being written. | §3.9 |
+| R5 | Only the planner writes plans; a DayPlan is fixed once issued. On-site rules may reorder an agent's path within its AgentTask but not change sites or teams. | §2.61, §2.72 |
+| R6 | Every DayPlan passes a validator for team rules, budgets, battery, line of sight and no-fly zones before execution. | §2.9, §2.37 |
+| R7 | A robot dog stays within 500 m of its escort; a drone stays within line of sight of its pilot and respects the airspace layer. | §2.9, §2.78, F11 |
+| R8 | Hours used are written by the field engine from what actually happened. The planner reads remaining budget. | §3.7 |
+| R9 | Agent types, sampling strategies and team conditions are declared in config. A new type (e.g. a different drone) needs no changes to the planner or estimator beyond the capability interface. | Flexibility rule (CLAUDE.md) |
+| R10 | The field engine can be replaced by a real-data adapter that writes the same records. | §2.26 |
+| R11 | All randomness comes from named random streams; a seed reproduces a run. | PLAN §3.10 |
+| R12 | The planner picks strategies only from the configured menu; each strategy is a pure function of its inputs. | §2.68 |
+| R13 | Treatment exists in the interface but is disabled in v1 (static world). | §2.20 |
+| R14 | Metrics may read everything but write nothing back into the simulation. | §3.1 |
+
+---
+
+## 7. Diagrams (Mermaid, draft)
+
+### 7.1 Structure: who is composed of what
+
+Legend: `*--` composition (the part doesn't exist without the whole); `o--` aggregation (a grouping of things that exist on their own); `-->` uses; `<|--` is a kind of.
+
+```mermaid
+classDiagram
+  direction LR
+
+  class Planner {
+    +plan_day(date) DayPlan
+  }
+  class Estimator {
+    +update(records)
+    +sample_belief()
+    +what_if(observations)
+  }
+  class FieldEngine {
+    +execute(DayPlan) records
+  }
+  class FieldAgent {
+    <<abstract>>
+    id
+    status
+    movement
+    sensor_true (hidden)
+    reaction_rules
+  }
+  class HumanWorker
+  class Drone
+  class RobotDog
+  FieldAgent <|-- HumanWorker
+  FieldAgent <|-- Drone
+  FieldAgent <|-- RobotDog
+
+  class StudyArea
+  class AccessUnit {
+    pids
+    geometry
+    suitability
+    access_permission
+  }
+  class Cell
+  class Block
+  class Depot
+  class Organization {
+    season_budget_hours
+  }
+  class EquipmentPool
+  class World {
+    <<truth>>
+  }
+  class Patch {
+    <<truth>>
+  }
+
+  StudyArea *-- AccessUnit
+  StudyArea *-- Cell
+  StudyArea *-- Depot
+  Block o-- Cell
+  AccessUnit "1..*" -- "1..*" Cell : overlap fraction
+  World *-- Patch
+  Patch ..> Cell : lies in
+  Organization o-- HumanWorker
+  Organization --> Depot
+  EquipmentPool o-- Drone
+  EquipmentPool o-- RobotDog
+
+  class DayPlan
+  class Team {
+    condition
+  }
+  class SiteTask {
+    time_budget
+    sequence
+  }
+  class AgentTask
+  class SamplingStrategy {
+    <<interface>>
+    +planned_path(site, agent, time, inputs)
+  }
+  DayPlan *-- Team
+  Team o-- FieldAgent : members
+  Team *-- SiteTask : ordered route
+  SiteTask --> AccessUnit
+  SiteTask *-- AgentTask
+  AgentTask --> FieldAgent
+  AgentTask --> SamplingStrategy
+
+  class Records {
+    <<append-only>>
+    Visit
+    TrackPoint
+    Report
+    Flag
+  }
+  class Belief
+  class ObserverPosterior
+
+  Planner --> Belief : reads
+  Planner --> ObserverPosterior : reads
+  Planner --> DayPlan : writes
+  FieldEngine --> DayPlan : reads
+  FieldEngine --> World : reads truth
+  FieldEngine --> Records : writes
+  Estimator --> Records : reads
+  Estimator --> Belief : writes
+  Estimator --> ObserverPosterior : writes
+```
+
+### 7.2 One day: who talks to whom (condition: humans + drone + robot dog)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Planner
+  participant B as Belief + posteriors
+  participant FE as Field engine (sees truth)
+  participant D as Drone
+  participant H as Human
+  participant R as Robot dog
+  participant L as Records
+  participant E as Estimator
+
+  P->>B: read belief, observer posteriors, budgets
+  P->>FE: DayPlan (teams, sites, order, strategies, time)
+  FE->>H: travel to site 1 (with drone and dog)
+  Note over H,R: no sensing or action until ON_SITE (R2)
+  H->>D: launch (human pilots)
+  D->>FE: fly lawnmower strategy
+  FE->>L: drone flags (detections drawn from truth)
+  L-->>H: flags visible to team rules (A)
+  L-->>R: flags visible to team rules (A)
+  par humans and dog search
+    H->>FE: hotspot-directed, then transects
+  and
+    R->>FE: robot sweep of the remaining area
+  end
+  FE->>L: tracks, reports, explicit absences
+  FE->>H: travel to site 2 ... return to depot
+  E->>L: read all records so far (night)
+  E->>B: update belief and posteriors
+```
+
+A polished HTML diagram will follow once the model settles (DESIGN §2.73).
+
+---
+
+## 8. Hypotheses and what the simulation can test
+
+### 8.1 Three kinds of claim
+
+A simulation only contains what we put into it. So every hypothesis falls into one of three kinds:
+
+| Kind | Meaning | What a simulation result means |
+|---|---|---|
+| **Testable** | A claim about our **methods** (estimator, planner) inside a stated model of the world. | A real result: "method X beats method Y when the world behaves like this". |
+| **Conditionally testable** | A claim about the **world** (robots, drones, people) whose answer depends on numbers we have to assume. | Not a yes or no, but a **map**: for which assumed values does it hold? Where is the break-even point? |
+| **Not testable in simulation** | An empirical claim about real people, robots or plants. | The simulation would only return what we programmed. It needs field data. The simulation can still help **design** the field test (e.g. how many sites are needed to see the effect: a power analysis). |
+
+### 8.2 Hypothesis register (draft)
+
+| ID | Null H0 / alternative H1 | Kind | How the simulation addresses it | Questions |
+|---|---|---|---|---|
+| **H-T1** (advisor) | H0: no difference in map quality between human-only and human-robot teams. H1: human-robot teams do better, **because robots are better at initial scanning** and so direct where humans spend their effort. | **Conditional** | (a) Compare team conditions at **equal cost** across many paired seasons. (b) Sweep the assumed robot and drone numbers (accuracy, speed, flight time, canopy effect) to find the **break-even region**. (c) **Test the mechanism**, "because of initial scanning": run the same robot as a scout (hotspot-directed humans) and as a parallel searcher. If the gain appears only in scout mode, that supports the stated reason. | F15–F18, F31 |
+| H-T2 | Drone, robot dog and both separately (the 2 × 2 design, §2.75). Is there an interaction? | Conditional | Same as H-T1, across all four conditions. | F16 |
+| H-SQ1a | Per-worker (d, f) can be estimated without ground truth from overlapping surveys. | Testable | The estimator recovery test (PLAN M6); vary overlap, number of observers and robot presence. | |
+| H-SQ1b (proposal) | Human detection varies with density, time on site, season, fatigue. | **Not testable** in simulation | The simulation would only show the variation we programmed. It can test whether the estimator **copes** if such variation exists (the misspecification experiment). | F19 |
+| H-SQ3 (proposal) | A reliability-aware planner builds a more accurate map than a perfect-detection planner or current practice. | Conditional | The gain depends on how different the workers really are. Sweep the spread of worker rates; with identical workers, no gain is expected. | |
+| H-LA | Look-ahead beats greedy (DESIGN §2.60). | Testable | Planner comparison within the model. | |
+| H-S | Letting the planner choose the strategy beats fixed transects. | Conditional | Depends on the patch model (e.g. edge following only pays if truth is edge-concentrated). Sweep the patch model. | F1–F5 |
+| H-SQ2 | Historical data as sensors beats simple aggregation. | Out of v1 scope | Later. | |
+
+### 8.3 Worked example: why H-T1 gives a map, not a yes or no
+
+Made-up numbers, for illustration only. A team has 6 h on a 20 ha woodlot. Walking transects at 20 m spacing and 0.5 m/s covers about 3.6 ha per hour, so a full search takes ~5.6 h.
+
+- **Case A, leaf-off April, open canopy.** A drone flies the site in 30 min and flags 70% of the patches. Humans walk straight to the flags (1.5 h), then search the rest by transects (4 h). They find more patches than transects alone, and they finish with spare time. **H1 holds.**
+- **Case B, leaf-on July, closed canopy.** The same drone flags 15% of the patches, plus several false flags. Humans lose 30 min of flight time and 1 h chasing false flags, and search less ground. **H0 or worse.**
+
+The simulation's honest answer to H-T1 is therefore something like "teams with drones beat human-only teams when the drone's detection under the actual canopy is above about X%, and only in these months". It cannot tell us the real X: that needs field trials, which the simulation can help size.
+
+### 8.4 Testing rules to settle before running (pre-registration)
+
+- **Equal cost** *(decided, §2.76)*. "Better" is compared at equal cost; otherwise adding a robot trivially adds effort. Which cost measure (human-hours, total hours, money) is still open (**F15**).
+- **Metric.** One primary metric decided in advance (e.g. end-of-season priority-weighted Brier score), plus secondary ones.
+- **Paired seeds.** Every condition runs on the same true worlds and the same worker draws (common random numbers), so differences come from the condition, not from luck.
+- **Effect size, not just p-values.** With enough simulated seasons, any tiny difference becomes "significant". Report the difference with an interval, and decide in advance the **smallest difference that matters** (**F17**). "No difference" (H0) is then shown with an equivalence test, not by failing to reject.
+
+---
+
+## 9. Order of work for this approach (no code)
+
+| Step | Output | Ends with (for the user to look at) |
+|---|---|---|
+| D1 | Agent and object catalog (§2) settled | user confirms the list (F21–F23) |
+| D2 | Property and access tables (§3) complete | user reviews the tables; R1–R14 updated |
+| D3 | Capabilities, actions and sampling strategies (§4–5) | user picks the v1 strategies and drone model (F1–F14) |
+| D4 | Diagrams: Mermaid finalized, then the polished HTML | user reviews the diagram (possibly with the advisor) |
+| D5 | Hypotheses and testing rules (§8) | user and advisor agree on H0/H1 wording, metric, equal-cost rule (F15–F20) |
+| D6 | Re-derive PLAN.md components and milestones from the spec | user approves the new build order |
+| then | M0 … (PLAN.md §5, revised) | as before: only when the user says to start |

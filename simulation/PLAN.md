@@ -1,6 +1,43 @@
 # Simulation architecture and build plan (draft for review)
 
-Status: **draft, 2026-12-04; partly reviewed 2026-12-06** (P1–P16 all decided, see DESIGN §2.42–59). **Design phase ended 2026-12-06; this is the plan to build from.** **Revised 2026-12-10:** look-ahead ρPOMDP planner in v1 (DESIGN §2.60–64): §3.6, §3.8, §3.9, §4, §5, §6 updated; P17–P18 decided (DESIGN §2.65–66). Start milestones only when the user says to. It refines `DESIGN.md` §3 using every decision in `DESIGN.md` §2 (cited as §2.N). Anything here that isn't in §2 is a **proposal**, and the questions for the user are collected in §7 (P1–P12). No code until the user ends the design phase.
+Status: **ON HOLD, 2026-12-17: being re-derived from `SPEC.md` (forward, agents-first approach). Read §0 first.**
+
+Earlier status: **draft, 2026-12-04; partly reviewed 2026-12-06** (P1–P16 all decided, see DESIGN §2.42–59). **Design phase ended 2026-12-06; this is the plan to build from.** **Revised 2026-12-10:** look-ahead ρPOMDP planner in v1 (DESIGN §2.60–64): §3.6, §3.8, §3.9, §4, §5, §6 updated; P17–P18 decided (DESIGN §2.65–66). Start milestones only when the user says to. It refines `DESIGN.md` §3 using every decision in `DESIGN.md` §2 (cited as §2.N). Anything here that isn't in §2 is a **proposal**, and the questions for the user are collected in §7 (P1–P12). No code until the user ends the design phase.
+
+---
+
+## 0. Revision 2026-12-17: the forward approach (read first)
+
+After the user's meeting with their advisor (DESIGN §2.68–74), the design is rebuilt **forwards**: agents and their capabilities first, then objects, read/write contracts, requirements and diagrams (`SPEC.md`), and only then the components and build order in this file. Open questions: **F1–F32 in DESIGN §6**.
+
+**What changes in this plan:**
+
+| Area | Change | Status |
+|---|---|---|
+| Pilot area | **Eden Prairie** instead of Bloomington (22,957 parcels, ~93 km², DESIGN §2.70) | decided |
+| Observers | **Drones added to v1**; four team conditions (2 × 2): humans only / + drone / + robot dog / + drone + robot dog, compared at equal cost (DESIGN §2.69, §2.75–76) | decided; details F6, F8–F14, F30 |
+| Candidates (§3.9) | **No private residential land** in v1: the first candidate filter (DESIGN §2.77); drone airspace layer for Flying Cloud Airport (§2.78) | decided; details F24a, F11 |
+| Field simulation (§3.6) | Planned path comes from a **sampling strategy** chosen by the planner, not always transects (DESIGN §2.68); on-site reaction rules (go to flags first) (§2.74); a within-day event clock (F26) | decided in principle; details F1–F5, F14, F26 |
+| Record format (§3.7) | New `strategy` field on visits; new **Flag** record (drone or dog hotspot, with confidence) | draft (SPEC §3.9), F12 |
+| Estimator (§3.8) | Drone and dog flags may become observations with their own likelihood | F12 |
+| Planner (§3.9) | Action = day plan **plus** strategy per agent per site and team makeup; reward must value scouting | F2, F8, F31 |
+| Experiments (§3.12) | Team-condition comparison at equal cost with paired seeds, break-even sweeps, mechanism test (scout vs parallel); pre-registered metric and effect size | SPEC §8; F15–F18 |
+| Build order (§5) | Phase D (specification, no code) first; then a forward build order | proposed, F29 |
+
+**What stays on hold:** §3 and §5 below are the pre-2026-12-17 plan. They are kept because most of their content will carry over (F28), but they are **not** to be built from until SPEC §9 step D6 re-derives them.
+
+**Phase D: specification, no code** (detail in SPEC §9). Each step ends with something the user looks at:
+
+| Step | Output | Done when |
+|---|---|---|
+| D1 | Agent and object catalog | user confirms the list (F21–F23) |
+| D2 | Property and access (getter/setter) tables; requirements R1–R14 | user reviews the tables |
+| D3 | Capabilities, actions, sampling strategies, drone model | user picks v1 strategies and drone assumptions (F1–F14, F30) |
+| D4 | Diagrams: Mermaid finalized, then polished HTML | user (and perhaps the advisor) reviews the diagram |
+| D5 | Hypotheses, testability, testing rules | H0/H1 wording, metric and equal-cost rule agreed (F15–F20, F31) |
+| D6 | Re-derive §3 components and §5 milestones from the spec | user approves the new build order |
+
+**Proposed forward build order after D6 (F29, not decided):** M0 environment → preprocessing (Eden Prairie) → agents and objects with their access contracts, tested on one toy parcel → world generator → travel → field interactions (strategies, drones, dogs, reaction rules, records) → loop with known rates → estimator with unknown rates → planner (greedy, then team conditions and strategies, then look-ahead) → experiments (H-T1, SQ1, SQ3) → whole county.
 
 ---
 
@@ -159,7 +196,7 @@ The planner decides **once per day** (§2.61) in two layers. Layer A is built fi
 #### Layer A: greedy day-plan generator
 Also the rollout policy for layer B and the "greedy" baseline.
 
-1. **Filters:** none in v1 (§2.4).
+1. **Filters:** none in v1 (§2.4). *(Revised 2026-12-17: no private residential land, DESIGN §2.77.)*
 2. **Narrowing** to N candidate access units (default 300). The cheap score is expected reward per hour, including travel from the nearest depot. A few slots are reserved for **calibration candidates** (units others have recently surveyed) so that overlap happens.
 3. **Crew selection and team formation:** choose 8 of 16 workers within organization budgets (§2.37), and attach robots (≤ 2 per human, ≤ pool size). Mixed-organization teams are allowed; members drive from their own depots (§2.40). Greedy: add the worker or robot that adds the most reward.
 4. **Routing:** greedy insertion, a standard heuristic for this "collect the most reward within a time limit" routing problem (the orienteering problem). Each team's day must fit 8 h including travel; robot battery limits apply.
@@ -170,7 +207,7 @@ Also the rollout policy for layer B and the "greedy" baseline.
    Priority comes from suitability only (§2.13).
 
 #### Layer B: look-ahead search (online ρPOMDP solver)
-An exact solution is impossible at this size: Bloomington alone has ~10⁵ cells (≈ 2^100,000 maps), and there are 12,870 crews of 8 out of 16 before any routing. So the solver is an **online tree search** over beliefs with a belief-based reward, in the style of ρPOMCP (Thomas, Hutin & Buffet 2020) or PFT-DPW (Sunberg & Kochenderfer 2018). Citations are from memory; verify them. The method is chosen in M9.
+An exact solution is impossible at this size: the pilot area (Eden Prairie, ~93 km²) alone has ~10⁵ cells (≈ 2^100,000 maps), and there are 12,870 crews of 8 out of 16 before any routing. So the solver is an **online tree search** over beliefs with a belief-based reward, in the style of ρPOMCP (Thomas, Hutin & Buffet 2020) or PFT-DPW (Sunberg & Kochenderfer 2018). Citations are from memory; verify them. The method is chosen in M9.
 
 Each morning:
 1. **Candidates:** layer A produces K candidate day plans (default 20). Diversity comes from varied λ, randomized greedy choices, and the top pick excluded in turn.
@@ -208,6 +245,12 @@ A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs 
 
 | Setting | Default | Source |
 |---|---|---|
+| pilot area | Eden Prairie (`MUNIC_NM`), clip area a setting | §2.70 |
+| sampling strategy | chosen by the planner per site from a configured menu; transects 20 m until F1 is answered | §2.68 |
+| team conditions | humans only / + drone / + robot dog / + drone + robot dog, compared at equal cost | §2.69, §2.75–76 |
+| candidate filter | no private residential land (exact definition F24a) | §2.77 |
+| drone airspace | layer for Flying Cloud Airport (no-fly vs authorization: F11) | §2.78 |
+| drone | all values TBD (F10–F11) | §2.69 |
 | belief cell / truth | 30 m / vector patches | §2.18, §2.39 |
 | prevalence target | 20% of habitable 30 m cells | §2.31 |
 | patch diameter | lognormal, median 8 m, 90th pct 35 m, cap 300 m | §2.39 |
@@ -247,7 +290,7 @@ Each milestone ends with something the user can look at. Pilot area first (P2), 
 | M8 | Reliability-aware reward (λ), baselines, experiment runner | first SQ3 comparison on the pilot area |
 | M9 | Look-ahead ρPOMDP planner (§3.9 layer B): belief sampling + fast what-if update (§3.8), fast no-path internal field model, tree search; seasonal detectability setting | the fast update agrees with the full fit (tested); first greedy vs look-ahead comparison on the pilot area, including λ = 0; planner time per day recorded |
 | M10 | Whole county | a full county season runs on the laptop in acceptable time |
-| later | SQ2 (historical organizations), spread and treatment, varying rates, look-alikes on, UAVs, money, explicit availability, jurisdiction, organization-owned robots, pre-season robot test | — |
+| later | SQ2 (historical organizations), spread and treatment, varying rates, look-alikes on, money, explicit availability, jurisdiction, organization-owned robots, pre-season robot test | — |
 
 **Tests throughout:**
 - unit tests per module;
@@ -283,4 +326,6 @@ Each milestone ends with something the user can look at. Pilot area first (P2), 
 
 **Also decided 2026-12-10:** P17 option (a): the estimator knows the seasonal curve's shape; "ignore" is a switch, "learn" comes later (DESIGN §2.65). P18 default curve accepted for now, same for robots, every value editable in `config/seasonal/` (§2.66).
 
-**Still open:** none. The record format is the draft data spec for the group's phone app and will change over time.
+**Still open:** none of P1–P18. The record format is the draft data spec for the group's phone app and will change over time.
+
+**Revised 2026-12-17:** P2 is now **Eden Prairie** (DESIGN §2.70). New questions **F1–F32** (forward approach) are in DESIGN §6 and waiting for the user.
