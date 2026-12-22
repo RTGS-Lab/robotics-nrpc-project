@@ -1,6 +1,6 @@
 # System specification: agents, objects and hypotheses (forward approach)
 
-Status: **first draft, 2026-12-17 (session 5). Nothing here is decided** except items marked *(decided)*, which cite `DESIGN.md` §2. Questions for the user are **F1–F32 and F24a in `DESIGN.md` §6** (F1, F2, F7, F12, F21–F24 and F28 answered; F11 and F15 partly), and each section below names the ones that affect it. No code. This file is specification only.
+Status: **first draft, 2026-12-17 (session 5); updated 2026-12-22 (session 7). Nothing here is decided** except items marked *(decided)*, which cite `DESIGN.md` §2. Questions for the user are **F1–F32 and F24a in `DESIGN.md` §6** (answered: F1–F3, F5, F7, F9, F10, F12–F14, F21–F24, F28, F30 and the follow-ups F2a, F2b, F12a, F12b, F13a; partly: F11, F15), and each section below names the ones that affect it. No code. This file is specification only.
 
 **Why this file exists.** On 2026-12-17 the design was reopened (DESIGN §2.68–76) and is now being rebuilt **forwards**. The old plan started from the goal (planner and estimator) and worked back to the workers. The new approach goes the other way:
 1. define each **agent type** and what it can sense and do;
@@ -23,7 +23,7 @@ How to read the access tables: see §3.1. The diagrams are Mermaid (text in this
 | **Field agent** | An agent with a body in the world: it travels, and once **on site** it can sense and act. |
 | **Object** | Passive data that agents read or change: parcels, patches, plans, records, the belief map. |
 | **Component** | Machinery that isn't an agent in the story but does work: the field engine, the estimator, travel, metrics. |
-| **Site** | One **access unit** (a parcel, or merged stacked condo parcels, DESIGN §2.48) as the destination of a site task. |
+| **Site** | One **access unit** (a parcel, merged stacked condo parcels (DESIGN §2.48), or a sub-unit of a large parcel (§2.97)) as the destination of a site task. |
 | **Site task** | One team's assignment at one site: arrival, time budget, who does what, and the **sampling strategy** for each agent. |
 | **Sampling strategy** | *How* an agent searches a site: transects, random exploration, hotspot-directed… (§4). Chosen by the planner *(decided, §2.68)*. |
 | **Team condition** | The experimental treatment for team makeup, four conditions in a 2 × 2 design: humans only, humans + drone, humans + robot dog, humans + drone + robot dog (§2.69, §2.75). Called *condition* in this file so it isn't confused with herbicide *treatment* (an action, §5). See F6. |
@@ -51,7 +51,7 @@ Not agents *(decided, §2.80)*:
 | Object | What it is | Composed of / linked to |
 |---|---|---|
 | **StudyArea** | The clipped area (Eden Prairie in the pilot, §2.70). | Owns AccessUnits, the Grid, LandCover, Depots, RoadNetwork. |
-| **AccessUnit (site)** | A parcel, or merged stacked condo parcels. | Lists PIDs; overlaps many Cells (with an area fraction); snaps to one road node. |
+| **AccessUnit (site)** | A parcel, merged stacked condo parcels, or a ~4 ha sub-unit of a parcel over 10 ha (§2.97–98). | Lists PIDs; overlaps many Cells (with an area fraction); snaps to one road node. |
 | **Cell** | 30 m belief cell (§2.18). | Belongs to one Block; overlaps one or more AccessUnits. |
 | **Block** | 150 m smoothing block (§2.56). | Groups 5 × 5 Cells. |
 | **LandCoverPolygon** | MLCCS polygon (`C_NUM`). | Public version vs truth version (10% reclassified, §2.47). |
@@ -95,7 +95,7 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 
 | Property | Type / units | Read | Write | Notes |
 |---|---|---|---|---|
-| id, pids | str, list[str] | all | C | Stacked condos merged (§2.48). |
+| id, pids, parent_parcel | str, list[str], str or none | all | C | Stacked condos merged (§2.48). Parcels over 10 ha are split into ~4 ha sub-units that keep the parent's access permission (§2.97), by a pluggable rule list: major roads and water first, land-cover edges second, then a 210 m grid, then sliver merging (§2.98). |
 | geometry, area, habitable_area | polygon, m², m² | all | C | Habitable = 1 − impervious share (L1). |
 | owner_category | enum | all | C | Derived; no names (privacy rule). |
 | suitability, has_score | float, bool | all | C | Priority only (§2.13). |
@@ -104,6 +104,7 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | access_permission | enum (allowed / not allowed; later: with permission) | P, F, M | C | *(decided, §2.77)* no private residential land in v1; it's a candidate filter (setting). Exact definition of allowed land: **F24a**. |
 | airspace | free / authorization needed / no-fly | P, F | C | *(decided, §2.78)* needed because Flying Cloud Airport is in Eden Prairie. No-fly vs authorization: **F11**. |
 | visit_history | list[visit ids] | P, E, M | F (append) | Public record of who searched when. |
+| resume_point (per preset) | position along the planned path | P, F | F | Where the last visit stopped; the next visit resumes there (§2.97, a setting). |
 | patches | list[Patch] | **hidden** (F, M) | W | Truth. |
 
 ### 3.3 Cell and Block
@@ -185,9 +186,9 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | Object.Property | Read | Write | Notes |
 |---|---|---|---|
 | DayPlan.date, teams | F, M (P owns) | P | Fixed once issued; no re-planning within the day (§2.61, R5). |
-| Team.members, condition | F, M | P | Must pass the team-rule validator (R6). Drone rules: **F30**. |
+| Team.members, condition | F, M | P | Must pass the team-rule validator (R6). Drone rules *(decided, §2.101)*: at most 1 drone per team in v1 (setting); with more drones later, at least as many humans as drones; the pilot doesn't search while flying; a pilot may escort a dog at the same time; drones don't count toward the ground-robot limits. |
 | SiteTask.site, arrival, time_budget, order | F, M | P | |
-| SiteTask.sequence | F, A | P | e.g. "drone flies first, humans start after its flags arrive" (F9). Also sets the robot dog's role: dog first (scout), same time on a separate part (parallel), or on ground a human covered (calibration) *(decided, §2.87)*. |
+| SiteTask.sequence | F, A | P | e.g. "drone flies first, humans start after its flags arrive". A site task may also be **drone-only** (pilot + drone, Grid survey, no ground search) on any day; the `drone_use` setting can restrict the planner to one kind *(decided, §2.100)*. Also sets the robot dog's role: dog first (scout), same time on a separate part (parallel), or on ground a human covered (calibration) *(decided, §2.87)*. |
 | AgentTask.strategy, strategy_params | F, A | P | Picked from the configured strategy menu (R12). |
 | SamplingStrategy.planned_path(site, agent, time, inputs) | F, P (fast model) | none (pure function) | §4. |
 
@@ -198,7 +199,7 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | Visit | visit_id, observer_id, date, start, end, site, species_searched, search_complete, **strategy** (new) | E, P, A (own team, today), M | F (or the real-data adapter) |
 | TrackPoint | visit_id, time, x, y, gps_accuracy | E, M | F |
 | Report | visit_id, time, x, y, species, present, size_class, confidence, **flag_id** (new, optional: set when the report is a check of a flag, present yes or no, §2.91) | E, P, A (own team), M | F |
-| Flag (new) | observer_id, x, y, confidence, footprint | E?, P, A (own team), M | F | Drone or dog hotspot. *(decided, §2.83)* An observation for the estimator by default, with the flagging observer's reliability learned like a human's; a switch makes flags guidance only. |
+| Flag (new) | observer_id, x, y (position error sd 3 m, §2.94), confidence (recorded; v1 uses it only to order flags, §2.96), footprint | E?, P, A (own team), M | F | Drone or dog hotspot. *(decided, §2.83)* An observation for the estimator by default, with the flagging observer's reliability learned like a human's; a switch makes flags guidance only. A flag is evidence of at least one patch in the cell containing its point (§2.94). A drone flight also writes a Visit, its footprint as coverage and an explicit absence entry, so no flag = evidence of absence (switch, §2.95). |
 
 ### 3.10 Belief and posteriors
 
@@ -239,7 +240,7 @@ Draft menu, as first proposed. *(decided, §2.84, §2.86)* v1 has **parallel lin
 | Robot dog | Random exploration | random walk | as for humans |
 | Robot dog | Dog hotspot-directed | hotspot-directed | visits drone flags nearest first, search radius each, then Dog transects 20 m; for the drone + dog condition *(decided, §2.87)* |
 
-A strategy does **not** change a worker's d or f in v1; it changes only where the worker looks and how much ground is covered *(decided, §2.90; strategy-dependent detection and flag-primed false positives are later settings)*. Open points: whether real crews would follow it (**F4**); how the planner's fast internal field model represents strategies (**F5**).
+A strategy does **not** change a worker's d or f in v1; it changes only where the worker looks and how much ground is covered *(decided, §2.90; strategy-dependent detection and flag-primed false positives are later settings)*. The planner's fast internal model uses a **coverage curve per (unit, preset)**, computed once before the season from the planned path with land-cover speed factors and no random deviations; each morning it is combined with the current belief, posteriors, resume points and travel times. Random exploration averages a few walks; Hotspot-directed is estimated at planning time from expected flags. A test compares predicted with actual coverage *(decided, §2.99)*. Open point: whether real crews would follow a strategy (**F4**).
 
 ---
 
@@ -284,7 +285,7 @@ Every on-site action requires `status == ON_SITE` and `true_position` inside `cu
 | R3 | Only the field engine (or the real-data adapter) writes observation records. | §3.9 |
 | R4 | Records are append-only: never edited after being written. | §3.9 |
 | R5 | Only the planner writes plans; a DayPlan is fixed once issued. On-site rules may reorder an agent's path within its AgentTask but not change sites or teams. | §2.61, §2.72 |
-| R6 | Every DayPlan passes a validator for team rules, budgets, battery, line of sight and no-fly zones before execution. | §2.9, §2.37 |
+| R6 | Every DayPlan passes a validator for team rules, budgets, battery, line of sight and no-fly zones before execution. Drone team rules: ≤ 1 drone per team in v1, humans ≥ drones, pilot doesn't search while flying, pilot may escort a dog, drones outside the ground-robot limits. | §2.9, §2.37, §2.101 |
 | R7 | A robot dog stays within 500 m of its escort; a drone stays within line of sight of its pilot and respects the airspace layer. | §2.9, §2.78, F11 |
 | R8 | Hours used are written by the field engine from what actually happened. The planner reads remaining budget. | §3.7 |
 | R9 | Agent types, sampling strategies and team conditions are declared in config. A new type (e.g. a different drone) needs no changes to the planner or estimator beyond the capability interface. | Flexibility rule (CLAUDE.md) |
