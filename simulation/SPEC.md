@@ -1,6 +1,6 @@
 # System specification: agents, objects and hypotheses (forward approach)
 
-Status: **first draft, 2026-12-17 (session 5); updated 2026-12-22 (session 7). Nothing here is decided** except items marked *(decided)*, which cite `DESIGN.md` §2. Questions for the user are **F1–F32 and F24a in `DESIGN.md` §6** (answered: F1–F3, F5, F7, F9, F10, F12–F14, F21–F24, F28, F30 and the follow-ups F2a, F2b, F12a, F12b, F13a; partly: F11, F15), and each section below names the ones that affect it. No code. This file is specification only.
+Status: **first draft, 2026-12-17 (session 5); updated 2026-12-22 (session 7). Nothing here is decided** except items marked *(decided)*, which cite `DESIGN.md` §2. Questions for the user are **F1–F32 and F24a in `DESIGN.md` §6** (answered: F1–F3, F5, F7, F9, F10, F12–F14, F21–F24, F11, F15, F24a, F28, F30, F31 and the follow-ups F2a, F2b, F12a, F12b, F13a; F15), and each section below names the ones that affect it. No code. This file is specification only.
 
 **Why this file exists.** On 2026-12-17 the design was reopened (DESIGN §2.68–76) and is now being rebuilt **forwards**. The old plan started from the goal (planner and estimator) and worked back to the workers. The new approach goes the other way:
 1. define each **agent type** and what it can sense and do;
@@ -101,8 +101,8 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | suitability, has_score | float, bool | all | C | Priority only (§2.13). |
 | landcover_fractions | dict[C_NUM → share] | P, E, A, F, M | C | Public MLCCS version. |
 | access_node | road-node id | P, F | C | §2.33. |
-| access_permission | enum (allowed / not allowed; later: with permission) | P, F, M | C | *(decided, §2.77)* no private residential land in v1; it's a candidate filter (setting). Exact definition of allowed land: **F24a**. |
-| airspace | free / authorization needed / no-fly | P, F | C | *(decided, §2.78)* needed because Flying Cloud Airport is in Eden Prairie. No-fly vs authorization: **F11**. |
+| access_permission | enum (allowed / not allowed; later: with permission) | P, F, M | C | *(decided, §2.77)* no private residential land in v1; it's a candidate filter (setting). *(decided, §2.106)* Default: **public owners only** (city, county, park district, state, federal, Metropolitan Council, school district, watershed district); the allowed owner categories and tax classes are an editable list in config. Drones don't fly over land that isn't allowed (setting). |
+| airspace | free / authorization needed / no-fly | P, F | C | *(decided, §2.78)* needed because Flying Cloud Airport is in Eden Prairie. *(decided, §2.103)* From the FAA UAS Facility Map ceiling in the unit: no restriction = free; ceiling ≥ 100 ft = allowed after a fixed authorization delay (setting, 0 days in v1); 0 ft = no-fly in v1 (later: allowed after a long delay). |
 | visit_history | list[visit ids] | P, E, M | F (append) | Public record of who searched when. |
 | resume_point (per preset) | position along the planned path | P, F | F | Where the last visit stopped; the next visit resumes there (§2.97, a setting). |
 | patches | list[Patch] | **hidden** (F, M) | W | Truth. |
@@ -151,15 +151,15 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | d_i, f_i (true) | F, M | W | Hidden (§2.10, §2.44). |
 | gps_sd (8 m) | F, E (as accuracy field), M | C | |
 | straying, wander | F | C | Behavior component. |
-| can_pilot_drone | P, F | C | **F11**. |
+| can_pilot_drone | P, F | C | Part 107 certificate; default one certified pilot per organization (4 of 16), a setting *(decided, §2.103)*. Pilot hours count against the organization's budget. |
 | can_manage (later) | set of management action types, P, F | C | Which management actions this worker may do (e.g. herbicide needs a license); empty in v1 (§2.82). |
 
 **Drone**
 
 | Property | Read | Write | Notes |
 |---|---|---|---|
-| altitude, footprint width, ground speed | P, F | C | Placeholders. Altitude does not affect detection in v1 (§2.88). |
-| flight time per battery, batteries per day, swap time | P, F | C | Placeholders (**F11**). |
+| altitude, footprint width, line spacing, ground speed | P, F | C | Placeholders, editable (§2.102): 30 m, ~50 m footprint, ~16 m spacing (70% side overlap), 5 m/s. Altitude does not affect detection in v1 (§2.88). |
+| flight time per battery, batteries per day, swap time, setup, teardown, line-of-sight range | P, F | C | *(decided, §2.102)* Placeholders, all editable in config: 25 min usable per battery, 6 batteries/day, 5 min swap, 10 min setup, 5 min teardown, 500 m line of sight. |
 | true detection model: d_D = base rate × visibility(`C_NUM`, date); f_D per area flown | F, M | W, C | *(decided, §2.88)* Base rate and f_D hidden. The visibility table (leaf-on / leaf-off value per class) and leaf-off dates are editable config; all values placeholders. The estimator knows the table's **shape** and learns base rate and f_D (switch: ignore the shape). |
 | output form | hotspot points with confidence, or cell yes/no | all | C | Flags are evidence for the estimator by default (*decided*, §2.83). |
 | pilot_required, line_of_sight range | P, F | C | Rule R7. |
@@ -255,7 +255,7 @@ A strategy does **not** change a worker's d or f in v1; it changes only where th
 | Sense buckthorn | eyes, sight radius 5 m, understory | camera from above: base rate × visibility(land cover, date), good in leaf-off or open canopy, poor under leaf-on canopy (§2.88) | onboard sensor, sight radius 5 m, understory |
 | Report presence / explicit absence | yes | flags with confidence (F12) | reports like a human (visit, track, presence with confidence, explicit absence); its presence reports also act as flags for teammates *(decided, §2.92)* |
 | Estimate size class | yes, noisy (§2.59) | maybe (crown area) | maybe |
-| Pilot / escort | pilots drones (F11); escorts robot dogs | needs a pilot | needs an escort within 500 m |
+| Pilot / escort | pilots drones if certified (§2.103); escorts robot dogs | needs a pilot | needs an escort within 500 m |
 | Management actions (spray, cut, …) | **later** (§2.20, §2.82) | **no** in v1: spotting only. Spray drones are a possible future capability (§2.82) | no |
 
 ### 5.2 Actions with preconditions (derived from the getters)
@@ -265,7 +265,7 @@ Every on-site action requires `status == ON_SITE` and `true_position` inside `cu
 | Action | Who | Preconditions (read) | Effects (write) |
 |---|---|---|---|
 | travel_to(site) | team | status ∈ {AT_DEPOT, ON_SITE}; enough time left | status = TRAVELING → ON_SITE; time used |
-| setup / teardown | drone, dog | on site; escort or pilot present | 15 min (dog); drone setup TBD (F11) |
+| setup / teardown | drone, dog | on site; escort or pilot present | 15 min (dog); drone 10 min setup, 5 min teardown (§2.102) |
 | execute(agent_task) | all | on site; battery > 0; escort or pilot within range (R7) | path, track, reports or flags; energy and hours used |
 | flag(point, confidence) | drone, dog | sensing event | Flag record; visible to teammates' rules (A) |
 | react(flags) | human (and dog, Dog hotspot-directed) | rules allow it (flag-reaction level, §2.93); check recorded as a Report with flag_id (§2.91) | reorder own path toward flags, within the AgentTask's time |
@@ -462,7 +462,7 @@ A simulation only contains what we put into it. So every hypothesis falls into o
 
 | ID | Null H0 / alternative H1 | Kind | How the simulation addresses it | Questions |
 |---|---|---|---|---|
-| **H-T1** | H0: no difference in map quality between human-only and human-robot teams. H1: human-robot teams do better, **because robots are better at initial scanning** and so direct where humans spend their effort. | **Conditional** | (a) Compare team conditions at **equal cost** across many paired seasons. (b) Sweep the assumed robot and drone numbers (accuracy, speed, flight time, canopy effect) to find the **break-even region**. (c) **Test the mechanism**, "because of initial scanning": run the same robot as a scout (hotspot-directed humans) and as a parallel searcher. If the gain appears only in scout mode, that supports the stated reason. | F15–F18, F31 |
+| **H-T1** | H0: no difference in map quality between human-only and human-robot teams. H1: human-robot teams do better, **because robots are better at initial scanning** and so direct where humans spend their effort. | **Conditional** | (a) Compare team conditions at **equal cost** across many paired seasons. (b) Sweep the assumed robot and drone numbers (accuracy, speed, flight time, canopy effect) to find the **break-even region**. (c) **Test the mechanism**, "because of initial scanning": run the same robot as a scout (hotspot-directed humans) and as a parallel searcher. If the gain appears only in scout mode, that supports the stated reason. | F16–F18 (F15, F31 decided: §2.104–105, §2.107) |
 | H-T2 | Drone, robot dog and both separately (the 2 × 2 design, §2.75). Is there an interaction? | Conditional | Same as H-T1, across all four conditions. | F16 |
 | H-SQ1a | Per-worker (d, f) can be estimated without ground truth from overlapping surveys. | Testable | The estimator recovery test (PLAN M6); vary overlap, number of observers and robot presence. | |
 | H-SQ1b (proposal) | Human detection varies with density, time on site, season, fatigue. | **Not testable** in simulation | The simulation would only show the variation we programmed. It can test whether the estimator **copes** if such variation exists (the misspecification experiment). | F19 |
@@ -482,8 +482,8 @@ The simulation's honest answer to H-T1 is therefore something like "teams with d
 
 ### 8.4 Testing rules to settle before running (pre-registration)
 
-- **Equal cost** *(decided, §2.76)*. "Better" is compared at equal cost; otherwise adding a robot trivially adds effort. Which cost measure (human-hours, total hours, money) is still open (**F15**).
-- **Metric.** One primary metric decided in advance (e.g. end-of-season priority-weighted Brier score), plus secondary ones.
+- **Equal cost** *(decided, §2.76)*. "Better" is compared at equal cost; otherwise adding a robot trivially adds effort. *(decided, §2.105)* Cost = all human hours (piloting, escorting, setup and battery swaps included, counted automatically from what each human does) + w_R × dog operating hours + w_D × drone flight hours. The weights stand only for the machines' own cost (purchase, upkeep), in human-hours; they are editable and swept (e.g. w_R ∈ {0, 0.5, 1, 2, 4}, w_D ∈ {0, 0.1, 0.25}), with w = 0 (only human time counts) as one case. Result: a break-even cost. Money later sets w from prices.
+- **Metric** *(decided, §2.104)*. Primary: end-of-season **priority-weighted Brier score** of the belief map against the truth (0 = perfect). Secondary, reported but not used to decide H-T1: AUC, share of high-priority patches found, workdays to reach a target accuracy. Scored on **allowed land** (primary); all land as a secondary metric *(decided, §2.106)*.
 - **Paired seeds.** Every condition runs on the same true worlds and the same worker draws (common random numbers), so differences come from the condition, not from luck.
 - **Effect size, not just p-values.** With enough simulated seasons, any tiny difference becomes "significant". Report the difference with an interval, and decide in advance the **smallest difference that matters** (**F17**). "No difference" (H0) is then shown with an equivalence test, not by failing to reject.
 
@@ -495,7 +495,7 @@ The simulation's honest answer to H-T1 is therefore something like "teams with d
 |---|---|---|
 | D1 | Agent and object catalog (§2) settled | user confirmed the list (F21–F23, §2.80–82) ✔ |
 | D2 | Property and access tables (§3) complete | user reviews the tables; R1–R14 updated |
-| D3 | Capabilities, actions and sampling strategies (§4–5) | user picks the v1 strategies and drone model (F1–F14) |
+| D3 | Capabilities, actions and sampling strategies (§4–5) | user picks the v1 strategies and drone model (F1–F14): all answered except F4 (session 7, §2.84–103) |
 | D4 | Diagrams: Mermaid finalized, then the polished HTML | user reviews the diagram |
 | D5 | Hypotheses and testing rules (§8) | user agrees on H0/H1 wording, metric, equal-cost rule (F15–F20) |
 | D6 | Re-derive PLAN.md components and milestones from the spec | user approves the new build order |
