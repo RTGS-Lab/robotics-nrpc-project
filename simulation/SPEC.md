@@ -39,8 +39,8 @@ How to read the access tables: see §3.1. The diagrams are Mermaid (text in this
 |---|---|---|---|
 | **Planner** | Allocates crews, equipment and strategies to sites, once per day (§2.61). | Who works; teams; which sites, in which order; time per site; strategy per agent per site; which team condition to use where (F8). | Reads only public layers, the belief, observer posteriors and resources. Greedy + look-ahead (DESIGN §2.60). |
 | **HumanWorker** | Main sensor; future actuator (management actions such as spraying or cutting, off in v1, §2.82). | On site only: simple **reaction rules** (§2.72), e.g. visit flagged hotspots first, then resume its strategy. | Hidden true (d, f). Can pilot a drone (F11) and escorts robot dogs (§2.9). |
-| **Drone (UAV)** | Aerial pre-scan: flags likely hotspots ahead of humans (§2.69). | Follows its flight plan; no on-site decisions in the draft. | **New in v1** (revises §2.2). Detection depends on canopy and season (F10). Needs a pilot within line of sight (F11). |
-| **RobotDog (quadruped)** | Ground scan under canopy; scout and/or reference observer (F13). | Simple rules: follow its strategy; flag. | Existing robot parameters (DESIGN §2.29); must stay within 500 m of its human (§2.9). |
+| **Drone (UAV)** | Aerial pre-scan: flags likely hotspots ahead of humans (§2.69). | Follows its flight plan; no on-site decisions in the draft. | **New in v1** (revises §2.2). Detection = base rate × visibility(land cover, date) *(decided, §2.88)*. Needs a pilot within line of sight (F11). |
+| **RobotDog (quadruped)** | Ground scan under canopy, in one of three roles per site task: scout, parallel searcher or calibration overlap *(decided, §2.87)*. | Simple rules: follow its strategy; flag. | Existing robot parameters (DESIGN §2.29); must stay within 500 m of its human (§2.9). |
 
 Not agents *(decided, §2.80)*:
 - **Organization** is an object (budget, workers, depot). In v1 it makes no decisions; later it could set availability or jurisdiction.
@@ -114,7 +114,7 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | landcover_fractions | dict | P, E, F, M | C | Public version. |
 | overlap with AccessUnits | list[(unit, fraction)] | all | C | The only link between the two spatial layers (§2.3). *(decided, §2.81)* Cells stay whole 30 m squares and are not clipped at parcel boundaries. |
 | truly_occupied | bool | **hidden** (F, M) | W (derived) | "At least one patch in the cell". |
-| belief p(z = 1) | float | P, A?, M | E | Can on-site rules use the belief? (**F14**) |
+| belief p(z = 1) | float | P, M | E | On-site rules may **not** read the belief *(decided, §2.91)*. |
 
 ### 3.4 Patch (truth)
 
@@ -122,7 +122,7 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 |---|---|---|---|---|
 | id, geometry, diameter, species | polygon, m, str | F, M | W | |
 | density (later) | stems/m² | F, M | W | |
-| visible_from_above(date) | probability | F, M | W, C | Canopy- and season-dependent, for drones (**F10**). |
+| visible_from_above(date) | probability | F, M | W, C | From the visibility table of the patch's land-cover class and the date *(decided, §2.88)*; patch size also matters only if the size-dependent switch is on (off in v1, §2.89). |
 
 ### 3.5 Field agents: shared properties (FieldAgent)
 
@@ -138,7 +138,7 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | sensor_true | (d, f), sight radius or footprint, size-class noise | **hidden** (F, M) | W | Drawn per agent per run (§2.44). |
 | sensor_nominal_known | e.g. operating parameters | P, E | C | What the system is allowed to know. |
 | energy | battery minutes left (robot, drone); hours left in workday (human) | P (plan), F, A, M | F | |
-| reaction_rules | pluggable on-site policy | F | C | §2.72; **F14**. |
+| reaction_rules | pluggable on-site policy | F | C | §2.72. Inputs: only what the team sensed today plus public land cover, never the belief (§2.91). Which presets react to flags: a setting with three levels, preset only (default) / nearby flags / all flags *(decided, §2.93)*. |
 | hours_used_today | h | P, M | F | Counts against the organization's budget. |
 
 ### 3.6 Type-specific properties
@@ -157,9 +157,9 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 
 | Property | Read | Write | Notes |
 |---|---|---|---|
-| altitude, footprint width, ground speed | P, F | C | Placeholders (**F10**). |
+| altitude, footprint width, ground speed | P, F | C | Placeholders. Altitude does not affect detection in v1 (§2.88). |
 | flight time per battery, batteries per day, swap time | P, F | C | Placeholders (**F11**). |
-| true detection model: d_D(canopy, date), f_D | F, M | W | Hidden; probably far lower under leaf-on canopy (the proposal's own argument, F10). |
+| true detection model: d_D = base rate × visibility(`C_NUM`, date); f_D per area flown | F, M | W, C | *(decided, §2.88)* Base rate and f_D hidden. The visibility table (leaf-on / leaf-off value per class) and leaf-off dates are editable config; all values placeholders. The estimator knows the table's **shape** and learns base rate and f_D (switch: ignore the shape). |
 | output form | hotspot points with confidence, or cell yes/no | all | C | Flags are evidence for the estimator by default (*decided*, §2.83). |
 | pilot_required, line_of_sight range | P, F | C | Rule R7. |
 
@@ -168,7 +168,7 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | Property | Read | Write | Notes |
 |---|---|---|---|
 | d_R, f_R (true) | F, M | W | Placeholder 0.90 / 0.02 (§2.29). |
-| battery 2 × 90 min, swap 10 min, setup 15 min, speed 0.5 m/s, no open water | P, F | C | §2.29. Speed equals the human default, which matters for H-T1 (**F13**). |
+| battery 2 × 90 min, swap 10 min, setup 15 min, speed 0.5 m/s, no open water | P, F | C | §2.29. Speed equals the human default, so it is **swept** in H-T1 (e.g. 0.5 / 1.0 / 1.5 m/s) *(decided, §2.87)*. |
 | escort_human, max_distance 500 m | P, F | P (assign), C (limit) | §2.9. |
 
 ### 3.7 Organization, EquipmentPool
@@ -187,7 +187,7 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | DayPlan.date, teams | F, M (P owns) | P | Fixed once issued; no re-planning within the day (§2.61, R5). |
 | Team.members, condition | F, M | P | Must pass the team-rule validator (R6). Drone rules: **F30**. |
 | SiteTask.site, arrival, time_budget, order | F, M | P | |
-| SiteTask.sequence | F, A | P | e.g. "drone flies first, humans start after its flags arrive" (F9). |
+| SiteTask.sequence | F, A | P | e.g. "drone flies first, humans start after its flags arrive" (F9). Also sets the robot dog's role: dog first (scout), same time on a separate part (parallel), or on ground a human covered (calibration) *(decided, §2.87)*. |
 | AgentTask.strategy, strategy_params | F, A | P | Picked from the configured strategy menu (R12). |
 | SamplingStrategy.planned_path(site, agent, time, inputs) | F, P (fast model) | none (pure function) | §4. |
 
@@ -197,14 +197,14 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 |---|---|---|---|
 | Visit | visit_id, observer_id, date, start, end, site, species_searched, search_complete, **strategy** (new) | E, P, A (own team, today), M | F (or the real-data adapter) |
 | TrackPoint | visit_id, time, x, y, gps_accuracy | E, M | F |
-| Report | visit_id, time, x, y, species, present, size_class, confidence | E, P, A (own team), M | F |
+| Report | visit_id, time, x, y, species, present, size_class, confidence, **flag_id** (new, optional: set when the report is a check of a flag, present yes or no, §2.91) | E, P, A (own team), M | F |
 | Flag (new) | observer_id, x, y, confidence, footprint | E?, P, A (own team), M | F | Drone or dog hotspot. *(decided, §2.83)* An observation for the estimator by default, with the flagging observer's reliability learned like a human's; a switch makes flags guidance only. |
 
 ### 3.10 Belief and posteriors
 
 | Property | Read | Write |
 |---|---|---|
-| Belief: p per cell, β, block levels | P, M, (A? F14) | E |
+| Belief: p per cell, β, block levels | P, M | E |
 | ObserverPosterior: Beta(d), Beta(f) per observer | P, M | E |
 | Belief samples, what-if copies | P | P (local copies only, §2.60) |
 
@@ -237,10 +237,9 @@ Draft menu, as first proposed. *(decided, §2.84, §2.86)* v1 has **parallel lin
 | Drone | Grid survey | parallel lines | one altitude, e.g. 30 m, 70% image side overlap; a second "high and fast" preset only if detection depends on altitude (F10) |
 | Robot dog | Dog transects 20 m | parallel lines | as for humans, at the dog's speed and sensor range |
 | Robot dog | Random exploration | random walk | as for humans |
+| Robot dog | Dog hotspot-directed | hotspot-directed | visits drone flags nearest first, search radius each, then Dog transects 20 m; for the drone + dog condition *(decided, §2.87)* |
 
-Whether the dog also gets a hotspot-directed preset is decided with its role (**F13**).
-
-Open points: whether a strategy changes detection probability beyond geometry (**F3**); whether real crews would follow it (**F4**); how the planner's fast internal field model represents strategies (**F5**).
+A strategy does **not** change a worker's d or f in v1; it changes only where the worker looks and how much ground is covered *(decided, §2.90; strategy-dependent detection and flag-primed false positives are later settings)*. Open points: whether real crews would follow it (**F4**); how the planner's fast internal field model represents strategies (**F5**).
 
 ---
 
@@ -252,8 +251,8 @@ Open points: whether a strategy changes detection probability beyond geometry (*
 |---|---|---|---|
 | Travel by road between sites | yes | carried by a human | carried by a human |
 | Move within a site | walk, all habitable land | fly; ignores ground obstacles; no-fly zones | walk; no open water or deep wetland |
-| Sense buckthorn | eyes, sight radius 5 m, understory | camera from above; good in leaf-off or open canopy, poor under leaf-on canopy (F10) | onboard sensor, sight radius 5 m, understory |
-| Report presence / explicit absence | yes | flags with confidence (F12) | flags or reports (F13) |
+| Sense buckthorn | eyes, sight radius 5 m, understory | camera from above: base rate × visibility(land cover, date), good in leaf-off or open canopy, poor under leaf-on canopy (§2.88) | onboard sensor, sight radius 5 m, understory |
+| Report presence / explicit absence | yes | flags with confidence (F12) | reports like a human (visit, track, presence with confidence, explicit absence); its presence reports also act as flags for teammates *(decided, §2.92)* |
 | Estimate size class | yes, noisy (§2.59) | maybe (crown area) | maybe |
 | Pilot / escort | pilots drones (F11); escorts robot dogs | needs a pilot | needs an escort within 500 m |
 | Management actions (spray, cut, …) | **later** (§2.20, §2.82) | **no** in v1: spotting only. Spray drones are a possible future capability (§2.82) | no |
@@ -268,7 +267,7 @@ Every on-site action requires `status == ON_SITE` and `true_position` inside `cu
 | setup / teardown | drone, dog | on site; escort or pilot present | 15 min (dog); drone setup TBD (F11) |
 | execute(agent_task) | all | on site; battery > 0; escort or pilot within range (R7) | path, track, reports or flags; energy and hours used |
 | flag(point, confidence) | drone, dog | sensing event | Flag record; visible to teammates' rules (A) |
-| react(flags) | human | rules allow it (F14) | reorder own path toward flags, within the AgentTask's time |
+| react(flags) | human (and dog, Dog hotspot-directed) | rules allow it (flag-reaction level, §2.93); check recorded as a Report with flag_id (§2.91) | reorder own path toward flags, within the AgentTask's time |
 | report absence (end of visit) | human (dog?) | visit ending | explicit absence entry (§2.55) |
 | swap battery | drone, dog | batteries left | time cost |
 | manage(patch, action_type) | human (later) | action enabled in config; worker allowed to do it (`can_manage`, e.g. herbicide license); species; season | changes truth (patch removed, reduced or regrowing, per action type): needs a dynamic world (T ≠ identity). Action types are a pluggable list, e.g. spray herbicide, cut down plants; all **off in v1** (§2.82) |
