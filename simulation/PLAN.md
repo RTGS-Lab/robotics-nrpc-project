@@ -8,20 +8,20 @@ Earlier status: **draft, 2026-12-04; partly reviewed 2026-12-06** (P1–P16 all 
 
 ## 0. Revision 2026-12-17: the forward approach (read first)
 
-Since 2026-12-17 (DESIGN §2.68–74), the design is being rebuilt **forwards**: agents and their capabilities first, then objects, read/write contracts, requirements and diagrams (`SPEC.md`), and only then the components and build order in this file. Open questions: **F1–F32 in DESIGN §6**.
+Since 2026-12-17 (DESIGN §2.68–74), the design is being rebuilt **forwards**: agents and their capabilities first, then objects, read/write contracts, requirements and diagrams (`SPEC.md`), and only then the components and build order in this file. Questions F1–F32 (DESIGN §6) are all answered except **F29** (build order, step D6).
 
 **What changes in this plan:**
 
 | Area | Change | Status |
 |---|---|---|
 | Pilot area | **Eden Prairie** instead of Bloomington (22,957 parcels, ~93 km², DESIGN §2.70) | decided |
-| Observers | **Drones added to v1**; four team conditions (2 × 2): humans only / + drone / + robot dog / + drone + robot dog, compared at equal cost (DESIGN §2.69, §2.75–76) | decided; details F6, F8–F14, F30 |
-| Candidates (§3.9) | **No private residential land** in v1: the first candidate filter (DESIGN §2.77); drone airspace layer for Flying Cloud Airport (§2.78) | decided; details F24a, F11 |
-| Field simulation (§3.6) | Planned path comes from a **sampling strategy** chosen by the planner, not always transects (DESIGN §2.68); on-site reaction rules (go to flags first) (§2.74); a within-day event clock (F26) | decided in principle; details F1–F5, F14, F26 |
+| Observers | **Drones added to v1**; four team conditions (2 × 2): humans only / + drone / + robot dog / + drone + robot dog, compared at equal cost (DESIGN §2.69, §2.75–76) | decided (DESIGN §2.83, §2.87–89, §2.100–103, §2.108, §2.116) |
+| Candidates (§3.9) | **Publicly owned land only** by default, an editable list: the first candidate filter (DESIGN §2.77, §2.106); drone airspace layer for Flying Cloud Airport (§2.78) | decided (DESIGN §2.103, §2.106) |
+| Field simulation (§3.6) | Planned path comes from a **sampling strategy** chosen by the planner, not always transects (DESIGN §2.68); on-site reaction rules (go to flags first) (§2.74); a within-day clock with fixed 1-minute steps, a setting (§2.119) | decided (DESIGN §2.84–86, §2.90–93, §2.97–99, §2.115, §2.119) |
 | Record format (§3.7) | New `strategy` field on visits; new **Flag** record (drone or dog hotspot, with confidence) | draft (SPEC §3.9); flags are evidence by default (DESIGN §2.83) |
 | Estimator (§3.8) | Drone and dog flags are observations with their own likelihood by default; a switch makes them guidance only | decided (DESIGN §2.83) |
-| Planner (§3.9) | Action = day plan **plus** strategy per agent per site and team makeup; reward must value scouting | F2, F8, F31 |
-| Experiments (§3.12) | Team-condition comparison at equal cost with paired seeds, break-even sweeps, mechanism test (scout vs parallel); pre-registered metric and effect size | SPEC §8; F15–F18 |
+| Planner (§3.9) | Action = day plan **plus** strategy per agent per site and team makeup; the existing reward already values scouting | decided (DESIGN §2.85, §2.107–108) |
+| Experiments (§3.12) | Team-condition comparison at equal cost with paired seeds, break-even sweeps, mechanism test (scout vs parallel); pre-registered metric and effect size; each run saves the final belief and truth per cell | decided (SPEC §8; DESIGN §2.104–105, §2.108–112) |
 | Build order (§5) | Phase D (specification, no code) first; then a forward build order | proposed, F29 |
 
 **What stays on hold:** §3 and §5 below are the pre-2026-12-17 plan. They are kept because most of their content carries over (F28, decided: earlier decisions stay as defaults), but they are **not** to be built from until SPEC §9 step D6 re-derives them.
@@ -31,10 +31,10 @@ Since 2026-12-17 (DESIGN §2.68–74), the design is being rebuilt **forwards**:
 | Step | Output | Done when |
 |---|---|---|
 | D1 | Agent and object catalog | user confirmed the list (F21–F23) ✔ |
-| D2 | Property and access (getter/setter) tables; requirements R1–R14 | user reviews the tables |
-| D3 | Capabilities, actions, sampling strategies, drone model | user picks v1 strategies and drone assumptions (F1–F14, F30) |
+| D2 | Property and access (getter/setter) tables; requirements R1–R16 | user reviews the tables |
+| D3 | Capabilities, actions, sampling strategies, drone model | user picks v1 strategies and drone assumptions (F1–F14, F30) ✔ |
 | D4 | Diagrams: Mermaid finalized, then polished HTML | user reviews the diagram |
-| D5 | Hypotheses, testability, testing rules | H0/H1 wording, metric and equal-cost rule agreed (F15–F20, F31) |
+| D5 | Hypotheses, testability, testing rules | H0/H1 wording, metric and equal-cost rule agreed (F15–F20, F31) ✔ |
 | D6 | Re-derive §3 components and §5 milestones from the spec | user approves the new build order |
 
 **Proposed forward build order after D6 (F29, not decided):** M0 environment → preprocessing (Eden Prairie) → agents and objects with their access contracts, tested on one toy parcel → world generator → travel → field interactions (strategies, drones, dogs, reaction rules, records) → loop with known rates → estimator with unknown rates → planner (greedy, then team conditions and strategies, then look-ahead) → experiments (H-T1, SQ1, SQ3) → whole county.
@@ -246,11 +246,11 @@ A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs 
 | Setting | Default | Source |
 |---|---|---|
 | pilot area | Eden Prairie (`MUNIC_NM`), clip area a setting | §2.70 |
-| sampling strategy | chosen by the planner per site from a configured menu; transects 20 m until F1 is answered | §2.68 |
+| sampling strategy | chosen by the planner per site from a configured menu; v1 presets in SPEC §4 | §2.68, §2.86 |
 | team conditions | humans only / + drone / + robot dog / + drone + robot dog, compared at equal cost | §2.69, §2.75–76 |
-| candidate filter | no private residential land (exact definition F24a) | §2.77 |
-| drone airspace | layer for Flying Cloud Airport (no-fly vs authorization: F11) | §2.78 |
-| drone | all values TBD (F10–F11) | §2.69 |
+| candidate filter | publicly owned land only, an editable list | §2.77, §2.106 |
+| drone airspace | layer for Flying Cloud Airport (three levels: free / authorization delay / no-fly) | §2.78, §2.103 |
+| drone | placeholder values, all editable (DESIGN §2.88, §2.102) | §2.69, §2.88, §2.102 |
 | belief cell / truth | 30 m / vector patches | §2.18, §2.39 |
 | prevalence target | 20% of habitable 30 m cells | §2.31 |
 | patch diameter | lognormal, median 8 m, 90th pct 35 m, cap 300 m | §2.39 |
@@ -328,4 +328,4 @@ Each milestone ends with something the user can look at. Pilot area first (P2), 
 
 **Still open:** none of P1–P18. The record format is the draft data spec for the group's phone app and will change over time.
 
-**Revised 2026-12-17:** P2 is now **Eden Prairie** (DESIGN §2.70). New questions **F1–F32** (forward approach) are in DESIGN §6 and waiting for the user.
+**Revised 2026-12-17:** P2 is now **Eden Prairie** (DESIGN §2.70). Questions **F1–F32** (forward approach) are in DESIGN §6; all are answered except F29 (as of 2026-12-23).

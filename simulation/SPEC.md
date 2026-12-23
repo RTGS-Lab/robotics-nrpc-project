@@ -1,6 +1,6 @@
 # System specification: agents, objects and hypotheses (forward approach)
 
-Status: **first draft, 2026-12-17 (session 5); updated 2026-12-22 (session 7). Nothing here is decided** except items marked *(decided)*, which cite `DESIGN.md` §2. Questions for the user are **F1–F32 and F24a in `DESIGN.md` §6** (answered: F1–F3, F5, F7, F9, F10, F12–F14, F21–F24, F11, F15, F24a, F28, F30, F31 and the follow-ups F2a, F2b, F12a, F12b, F13a; F15), and each section below names the ones that affect it. No code. This file is specification only.
+Status: **draft, started 2026-12-17 (session 5); updated 2026-12-23 (session 8).** Decided items are marked *(decided)* and cite `DESIGN.md` §2; the rest is a draft until the user reviews it (steps D2 and D4, §9). The questions F1–F32 (`DESIGN.md` §6) are all answered except **F29** (build order, step D6). No code. This file is specification only.
 
 **Why this file exists.** On 2026-12-17 the design was reopened (DESIGN §2.68–76) and is now being rebuilt **forwards**. The old plan started from the goal (planner and estimator) and worked back to the workers. The new approach goes the other way:
 1. define each **agent type** and what it can sense and do;
@@ -26,7 +26,7 @@ How to read the access tables: see §3.1. The diagrams are Mermaid (text in this
 | **Site** | One **access unit** (a parcel, merged stacked condo parcels (DESIGN §2.48), or a sub-unit of a large parcel (§2.97)) as the destination of a site task. |
 | **Site task** | One team's assignment at one site: arrival, time budget, who does what, and the **sampling strategy** for each agent. |
 | **Sampling strategy** | *How* an agent searches a site: transects, random exploration, hotspot-directed… (§4). Chosen by the planner *(decided, §2.68)*. |
-| **Team condition** | The experimental treatment for team makeup, four conditions in a 2 × 2 design: humans only, humans + drone, humans + robot dog, humans + drone + robot dog (§2.69, §2.75). Called *condition* in this file so it isn't confused with herbicide *treatment* (an action, §5). See F6. |
+| **Team condition** | The experimental setting for team makeup, four conditions in a 2 × 2 design: humans only, humans + drone, humans + robot dog, humans + drone + robot dog (§2.69, §2.75). Called *condition* in this file so it isn't confused with herbicide *treatment* (an action, §5) *(decided, §2.116)*. |
 | **Truth** | Everything the world generator creates and nobody in the field or the planner can see: patch polygons, true error rates, the reclassified land cover. |
 
 ---
@@ -37,7 +37,7 @@ How to read the access tables: see §3.1. The diagrams are Mermaid (text in this
 
 | Agent | Role | Decides | Notes |
 |---|---|---|---|
-| **Planner** | Allocates crews, equipment and strategies to sites, once per day (§2.61). | Who works; teams; which sites, in which order; time per site; strategy per agent per site; which team condition to use where (F8). | Reads only public layers, the belief, observer posteriors and resources. Greedy + look-ahead (DESIGN §2.60). |
+| **Planner** | Allocates crews, equipment and strategies to sites, once per day (§2.61). | Who works; teams; which sites, in which order; time per site; strategy per agent per site; which of the run's available equipment to use where *(decided, §2.108)*. | Reads only public layers, the belief, observer posteriors and resources. Greedy + look-ahead (DESIGN §2.60). |
 | **HumanWorker** | Main sensor; future actuator (management actions such as spraying or cutting, off in v1, §2.82). | On site only: simple **reaction rules** (§2.72), e.g. visit flagged hotspots first, then resume its strategy. | Hidden true (d, f). Can pilot a drone (F11) and escorts robot dogs (§2.9). |
 | **Drone (UAV)** | Aerial pre-scan: flags likely hotspots ahead of humans (§2.69). | Follows its flight plan; no on-site decisions in the draft. | **New in v1** (revises §2.2). Detection = base rate × visibility(land cover, date) *(decided, §2.88)*. Needs a pilot within line of sight (F11). |
 | **RobotDog (quadruped)** | Ground scan under canopy, in one of three roles per site task: scout, parallel searcher or calibration overlap *(decided, §2.87)*. | Simple rules: follow its strategy; flag. | Existing robot parameters (DESIGN §2.29); must stay within 500 m of its human (§2.9). |
@@ -151,6 +151,7 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | d_i, f_i (true) | F, M | W | Hidden (§2.10, §2.44). |
 | gps_sd (8 m) | F, E (as accuracy field), M | C | |
 | straying, wander | F | C | Behavior component. |
+| compliance | F, M | C | Share of visits on which the worker follows the assigned strategy; otherwise Random exploration. Default 100%, a setting *(decided, §2.115)*. |
 | can_pilot_drone | P, F | C | Part 107 certificate; default one certified pilot per organization (4 of 16), a setting *(decided, §2.103)*. Pilot hours count against the organization's budget. |
 | can_manage (later) | set of management action types, P, F | C | Which management actions this worker may do (e.g. herbicide needs a license); empty in v1 (§2.82). |
 
@@ -199,7 +200,7 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | Visit | visit_id, observer_id, date, start, end, site, species_searched, search_complete, **strategy** (new) | E, P, A (own team, today), M | F (or the real-data adapter) |
 | TrackPoint | visit_id, time, x, y, gps_accuracy | E, M | F |
 | Report | visit_id, time, x, y, species, present, size_class, confidence, **flag_id** (new, optional: set when the report is a check of a flag, present yes or no, §2.91) | E, P, A (own team), M | F |
-| Flag (new) | observer_id, x, y (position error sd 3 m, §2.94), confidence (recorded; v1 uses it only to order flags, §2.96), footprint | E?, P, A (own team), M | F | Drone or dog hotspot. *(decided, §2.83)* An observation for the estimator by default, with the flagging observer's reliability learned like a human's; a switch makes flags guidance only. A flag is evidence of at least one patch in the cell containing its point (§2.94). A drone flight also writes a Visit, its footprint as coverage and an explicit absence entry, so no flag = evidence of absence (switch, §2.95). |
+| Flag (new) | observer_id, x, y (position error sd 3 m, §2.94), confidence (recorded; v1 uses it only to order flags, §2.96), footprint | E (unless the guidance-only switch is on), P, A (own team), M | F | Drone or dog hotspot. *(decided, §2.83)* An observation for the estimator by default, with the flagging observer's reliability learned like a human's; a switch makes flags guidance only. A flag is evidence of at least one patch in the cell containing its point (§2.94). A drone flight also writes a Visit, its footprint as coverage and an explicit absence entry, so no flag = evidence of absence (switch, §2.95). |
 
 ### 3.10 Belief and posteriors
 
@@ -240,7 +241,7 @@ Draft menu, as first proposed. *(decided, §2.84, §2.86)* v1 has **parallel lin
 | Robot dog | Random exploration | random walk | as for humans |
 | Robot dog | Dog hotspot-directed | hotspot-directed | visits drone flags nearest first, search radius each, then Dog transects 20 m; for the drone + dog condition *(decided, §2.87)* |
 
-A strategy does **not** change a worker's d or f in v1; it changes only where the worker looks and how much ground is covered *(decided, §2.90; strategy-dependent detection and flag-primed false positives are later settings)*. The planner's fast internal model uses a **coverage curve per (unit, preset)**, computed once before the season from the planned path with land-cover speed factors and no random deviations; each morning it is combined with the current belief, posteriors, resume points and travel times. Random exploration averages a few walks; Hotspot-directed is estimated at planning time from expected flags. A test compares predicted with actual coverage *(decided, §2.99)*. Open point: whether real crews would follow a strategy (**F4**).
+A strategy does **not** change a worker's d or f in v1; it changes only where the worker looks and how much ground is covered *(decided, §2.90; strategy-dependent detection and flag-primed false positives are later settings)*. The planner's fast internal model uses a **coverage curve per (unit, preset)**, computed once before the season from the planned path with land-cover speed factors and no random deviations; each morning it is combined with the current belief, posteriors, resume points and travel times. Random exploration averages a few walks; Hotspot-directed is estimated at planning time from expected flags. A test compares predicted with actual coverage *(decided, §2.99)*. Human crews follow their strategy by default (compliance setting, 100%) *(decided, §2.115)*.
 
 ---
 
@@ -283,7 +284,7 @@ Every on-site action requires `status == ON_SITE` and `true_position` inside `cu
 | R1 | Planner, Estimator and on-site rules never read hidden properties (truth). An automated import test enforces it (PLAN §1). | §3 Read columns |
 | R2 | A field agent senses or acts only when on site and inside the site's geometry. | §2.73 |
 | R3 | Only the field engine (or the real-data adapter) writes observation records. | §3.9 |
-| R4 | Records are append-only: never edited after being written. | §3.9 |
+| R4 | Records are append-only: never edited after being written. New optional fields (e.g. density, height, treatment status) can be added later without breaking existing records *(decided, §2.117)*. | §3.9 |
 | R5 | Only the planner writes plans; a DayPlan is fixed once issued. On-site rules may reorder an agent's path within its AgentTask but not change sites or teams. | §2.61, §2.72 |
 | R6 | Every DayPlan passes a validator for team rules, budgets, battery, line of sight and no-fly zones before execution. Drone team rules: ≤ 1 drone per team in v1, humans ≥ drones, pilot doesn't search while flying, pilot may escort a dog, drones outside the ground-robot limits. | §2.9, §2.37, §2.101 |
 | R7 | A robot dog stays within 500 m of its escort; a drone stays within line of sight of its pilot and respects the airspace layer. | §2.9, §2.78, F11 |
@@ -294,6 +295,8 @@ Every on-site action requires `status == ON_SITE` and `true_position` inside `cu
 | R12 | The planner picks strategies only from the configured menu; each strategy is a pure function of its inputs. | §2.68 |
 | R13 | Management actions (spraying, cutting, …) exist in the interface as a pluggable list of action types, but all are disabled in v1 (static world). v1 drones only spot. | §2.20, §2.82 |
 | R14 | Metrics may read everything but write nothing back into the simulation. | §3.1 |
+| R15 | The field engine advances in fixed time steps (default 1 minute, a setting). Detection is checked along the whole path covered in each step, and records keep exact times. The clock is separate from the rest of the code, so it can be replaced *(decided, §2.119)*. | F26 |
+| R16 | Each run saves at least the final belief and the truth per cell, so that tests and cell-based metrics can change without rerunning (§8.4). | §2.110 |
 
 ---
 
@@ -458,17 +461,18 @@ A simulation only contains what we put into it. So every hypothesis falls into o
 | **Conditionally testable** | A claim about the **world** (robots, drones, people) whose answer depends on numbers we have to assume. | Not a yes or no, but a **map**: for which assumed values does it hold? Where is the break-even point? |
 | **Not testable in simulation** | An empirical claim about real people, robots or plants. | The simulation would only return what we programmed. It needs field data. The simulation can still help **design** the field test (e.g. how many sites are needed to see the effect: a power analysis). |
 
-### 8.2 Hypothesis register (draft)
+### 8.2 Hypothesis register
+
+*(decided, §2.112)* **Bold** = main hypotheses; H-SQ1c, H-LA and H-S are supporting. The drone and dog interaction (formerly H-T2) is an extra result of H-T1: the gain of both minus the sum of the separate gains (§2.109). The proposal's claim that human detection varies with density, time and fatigue (formerly H-SQ1b) is not testable in simulation and is left to field data.
 
 | ID | Null H0 / alternative H1 | Kind | How the simulation addresses it | Questions |
 |---|---|---|---|---|
-| **H-T1** | H0: no difference in map quality between human-only and human-robot teams. H1: human-robot teams do better, **because robots are better at initial scanning** and so direct where humans spend their effort. | **Conditional** | (a) Compare team conditions at **equal cost** across many paired seasons. (b) Sweep the assumed robot and drone numbers (accuracy, speed, flight time, canopy effect) to find the **break-even region**. (c) **Test the mechanism**, "because of initial scanning": run the same robot as a scout (hotspot-directed humans) and as a parallel searcher. If the gain appears only in scout mode, that supports the stated reason. | F16–F18 (F15, F31 decided: §2.104–105, §2.107) |
-| H-T2 | Drone, robot dog and both separately (the 2 × 2 design, §2.75). Is there an interaction? | Conditional | Same as H-T1, across all four conditions. | F16 |
-| H-SQ1a | Per-worker (d, f) can be estimated without ground truth from overlapping surveys. | Testable | The estimator recovery test (PLAN M6); vary overlap, number of observers and robot presence. | |
-| H-SQ1b (proposal) | Human detection varies with density, time on site, season, fatigue. | **Not testable** in simulation | The simulation would only show the variation we programmed. It can test whether the estimator **copes** if such variation exists (the misspecification experiment). | F19 |
-| H-SQ3 (proposal) | A reliability-aware planner builds a more accurate map than a perfect-detection planner or current practice. | Conditional | The gain depends on how different the workers really are. Sweep the spread of worker rates; with identical workers, no gain is expected. | |
+| **H-T1** | H0: no difference in map quality between human-only and human-robot teams. H1: human-robot teams do better, **because robots are better at initial scanning** and so direct where humans spend their effort. | **Conditional** | (a) Compare team conditions at **equal cost** across many paired seasons. (b) Sweep the assumed robot and drone numbers (accuracy, speed, flight time, canopy effect) to find the **break-even region**, which is the reported answer *(decided, §2.111)*. (c) **Test the mechanism**, "because of initial scanning": run the same robot as a scout (hotspot-directed humans) and as a parallel searcher. If the gain appears only in scout mode, that supports the stated reason. Three official tests, each against humans only: + drone, + robot dog, + both *(decided, §2.109)*. | none open (F15–F18, F31 decided: §2.104–105, §2.107, §2.109–111) |
+| **H-SQ1a** | Per-worker (d, f) can be estimated without ground truth from overlapping surveys. | Testable | The estimator recovery test (PLAN M6); vary overlap, number of observers and robot presence. | |
+| H-SQ1c | Robot-dog visits that overlap with humans improve the estimates of human reliability (the proposal's "reference to a ground-based robot"). | Conditional | Supporting. Seasons with vs without the dog's overlap (calibration) visits, at equal cost; compare the error in the estimated human (d, f). Depends on the assumed dog accuracy. | |
+| **H-SQ3** (proposal) | A reliability-aware planner builds a more accurate map than a perfect-detection planner or current practice. | Conditional | The gain depends on how different the workers really are. Sweep the spread of worker rates; with identical workers, no gain is expected. | |
 | H-LA | Look-ahead beats greedy (DESIGN §2.60). | Testable | Planner comparison within the model. | |
-| H-S | Letting the planner choose the strategy beats fixed transects. | Conditional | Depends on the patch model (e.g. edge following only pays if truth is edge-concentrated). Sweep the patch model. | F1–F5 |
+| H-S | Letting the planner choose the strategy beats fixed transects. | Conditional | Depends on the patch model (e.g. edge following only pays if truth is edge-concentrated). Sweep the patch model. | |
 | H-SQ2 | Historical data as sensors beats simple aggregation. | Out of v1 scope | Later. | |
 
 ### 8.3 Worked example: why H-T1 gives a map, not a yes or no
@@ -485,7 +489,8 @@ The simulation's honest answer to H-T1 is therefore something like "teams with d
 - **Equal cost** *(decided, §2.76)*. "Better" is compared at equal cost; otherwise adding a robot trivially adds effort. *(decided, §2.105)* Cost = all human hours (piloting, escorting, setup and battery swaps included, counted automatically from what each human does) + w_R × dog operating hours + w_D × drone flight hours. The weights stand only for the machines' own cost (purchase, upkeep), in human-hours; they are editable and swept (e.g. w_R ∈ {0, 0.5, 1, 2, 4}, w_D ∈ {0, 0.1, 0.25}), with w = 0 (only human time counts) as one case. Result: a break-even cost. Money later sets w from prices.
 - **Metric** *(decided, §2.104)*. Primary: end-of-season **priority-weighted Brier score** of the belief map against the truth (0 = perfect). Secondary, reported but not used to decide H-T1: AUC, share of high-priority patches found, workdays to reach a target accuracy. Scored on **allowed land** (primary); all land as a secondary metric *(decided, §2.106)*.
 - **Paired seeds.** Every condition runs on the same true worlds and the same worker draws (common random numbers), so differences come from the condition, not from luck.
-- **Effect size, not just p-values.** With enough simulated seasons, any tiny difference becomes "significant". Report the difference with an interval, and decide in advance the **smallest difference that matters** (**F17**). "No difference" (H0) is then shown with an equivalence test, not by failing to reject.
+- **Effect size, not just p-values.** With enough simulated seasons, any tiny difference becomes "significant". Report the difference with an interval, and decide in advance the **smallest difference that matters**. *(decided, §2.110)* It is the improvement humans only would get from 10% more human hours (one extra set of humans-only seasons). Each of the three official tests uses a 98.3% interval on the per-world improvement, compared with that bar: above it = meaningfully better, within ± the bar = no meaningful difference (H0), below −bar = meaningfully worse, otherwise unclear. Paired t-test p-values are also reported. A trial of ~10 worlds fixes the final number of new worlds.
+- **Analysis is separate from the simulation** (§2.110). It reads saved outputs only, so tests and cell-based metrics can change without rerunning. Each run must therefore save at least the final belief and the truth per cell.
 
 ---
 
@@ -494,9 +499,9 @@ The simulation's honest answer to H-T1 is therefore something like "teams with d
 | Step | Output | Ends with (for the user to look at) |
 |---|---|---|
 | D1 | Agent and object catalog (§2) settled | user confirmed the list (F21–F23, §2.80–82) ✔ |
-| D2 | Property and access tables (§3) complete | user reviews the tables; R1–R14 updated |
-| D3 | Capabilities, actions and sampling strategies (§4–5) | user picks the v1 strategies and drone model (F1–F14): all answered except F4 (session 7, §2.84–103) |
-| D4 | Diagrams: Mermaid finalized, then the polished HTML | user reviews the diagram |
-| D5 | Hypotheses and testing rules (§8) | user agrees on H0/H1 wording, metric, equal-cost rule (F15–F20) |
-| D6 | Re-derive PLAN.md components and milestones from the spec | user approves the new build order |
+| D2 | Property and access tables (§3) complete | user reviews the tables; R1–R16 updated |
+| D3 | Capabilities, actions and sampling strategies (§4–5) | user picks the v1 strategies and drone model (F1–F14): ✔ (§2.84–103, §2.115–117) |
+| D4 | Diagrams: Mermaid finalized, then the polished HTML; a 1–2 page plain-language overview (§2.118) | user reviews the diagram and the overview |
+| D5 | Hypotheses and testing rules (§8) | user agrees on H0/H1 wording, metric, equal-cost rule (F15–F20) ✔ (§2.104–113) |
+| D6 | Re-derive PLAN.md components and milestones from the spec | user approves the new build order; then the user updates the proposal (§2.113) |
 | then | M0 … (PLAN.md §5, revised) | as before: only when the user says to start |
