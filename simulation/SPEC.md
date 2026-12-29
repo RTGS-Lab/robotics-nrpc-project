@@ -1099,7 +1099,7 @@ sequenceDiagram
   E->>B: update belief and posteriors
 ```
 
-The polished version is `diagrams/system.html` (DESIGN §2.73, §2.141). This file stays the source: when §3 or §7 changes, that page must be updated too (also noted in `CLAUDE.md`).
+The polished version is `diagrams/system.html` (DESIGN §2.73, §2.141). This file stays the source: when §3 or §7 changes, rebuild that page with `python3 simulation/diagrams/build_system.py` (how: `CLAUDE.md` and the header of the script).
 
 ---
 

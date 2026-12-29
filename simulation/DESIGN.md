@@ -16,7 +16,7 @@ Keep this file current: when the user decides something, move it from §6 to §2
 >
 > **How to ask (user request, session 6):** only about **two questions per turn**, most important first, each with a small worked example; record each answer here (§2) before asking the next pair. The user rarely has time for many in one session.
 >
-> **Current step: D4 (started 2026-12-29).** Order (§2.141): (1) the Mermaid diagrams in SPEC §7: reviewed ✔ (§2.147); (2) the polished page `diagrams/system.html`: made 2026-12-29, **waiting for the user's review** (the old `overview.html` shows the pre-2026-12-17 design and stays as a record); (3) next: the 1–2 page overview for the advisor (§2.140), in plain language without codes. Then D6 (re-derive PLAN.md; F29 build order). After D6 the user, not Claude, updates the proposal (§2.113).
+> **Current step: D4 (started 2026-12-29).** Order (§2.141): (1) the Mermaid diagrams in SPEC §7: reviewed ✔ (§2.147); (2) the polished page `diagrams/system.html`: made 2026-12-29, **waiting for the user's review** (the old `overview.html` shows the pre-2026-12-17 design and stays as a record); (3) the 1–2 page overview for the advisor (§2.140), in plain language without codes: **on hold, don't start it yet**; the user has more thoughts about the design to share first (2026-12-29). Then D6 (re-derive PLAN.md; F29 build order). After D6 the user, not Claude, updates the proposal (§2.113).
 >
 > Work through SPEC.md §9 steps D1–D6 with the user; PLAN.md §0 explains which parts of the old plan are on hold. **No code, and no milestone, until the user says so.** Earlier decisions (§2.1–67) still stand as defaults unless §2.68+ revises them (F28, §2.79).
 >
@@ -759,3 +759,4 @@ Decided 2026-12-29 (session 10):
 146. **Order of visiting flags (F52): nearest first** by default, for humans and dogs; highest confidence first is a setting (`HotspotDirected.visit_order`). Revises the ordering in §2.96: the confidence score is still recorded, but by default v1 does not use it. Reason: less walking, and no real drone data yet to show what the scores are worth.
 147. **Added entries in SPEC §3 and the four Mermaid diagrams accepted** (user: "everything looks good", after two questions). Clarified in SPEC: `plan_day()` returns one DayPlan that contains the Teams, SiteTasks and AgentTasks; `Report.flag_id` is a link to the Flag that was checked, empty for ordinary reports.
 148. **Term for the drone's flight path: "lawnmower pattern"** (user), in all documents. The planner's preset for it stays "Grid survey" (§2.86).
+149. **The script that builds `diagrams/system.html` is kept** as `diagrams/build_system.py` (user). It only draws the page; when and how to run it: CLAUDE.md.
