@@ -14,7 +14,7 @@ Since 2026-12-17 (DESIGN §2.68–74), the design is being rebuilt **forwards**:
 
 | Area | Change | Status |
 |---|---|---|
-| Pilot area | **Eden Prairie** instead of Bloomington (22,957 parcels, ~93 km², DESIGN §2.70) | decided |
+| Pilot area | **Eden Prairie** instead of Bloomington (22,957 parcels, 67 km² of land, DESIGN §2.70, §2.163) | decided |
 | Observers | **Drones added to v1**; four team conditions (2 × 2): humans only / + drone / + robot dog / + drone + robot dog, compared at equal cost (DESIGN §2.69, §2.75–76) | decided (DESIGN §2.83, §2.87–89, §2.100–103, §2.108, §2.116) |
 | Candidates (§3.9) | **Publicly owned land only** by default, an editable list: the first candidate filter (DESIGN §2.77, §2.106); drone airspace layer for Flying Cloud Airport (§2.78) | decided (DESIGN §2.103, §2.106) |
 | Field simulation (§3.6) | Planned path comes from a **sampling strategy** chosen by the planner, not always transects (DESIGN §2.68); on-site reaction rules (go to flags first) (§2.74); a within-day clock with fixed 1-minute steps, a setting (§2.119) | decided (DESIGN §2.84–86, §2.90–93, §2.97–99, §2.115, §2.119) |
@@ -22,6 +22,7 @@ Since 2026-12-17 (DESIGN §2.68–74), the design is being rebuilt **forwards**:
 | Estimator (§3.8) | Drone and dog flags are observations with their own likelihood by default; a switch makes them guidance only | decided (DESIGN §2.83) |
 | Planner (§3.9) | Action = day plan **plus** strategy per agent per site and team makeup; the existing reward already values scouting | decided (DESIGN §2.85, §2.107–108) |
 | Experiments (§3.12) | Team-condition comparison at equal cost with paired seeds, break-even sweeps, mechanism test (scout vs parallel); pre-registered metric and effect size; each run saves the final belief and truth per cell | decided (SPEC §8; DESIGN §2.104–105, §2.108–112) |
+| Design feedback, 2026-12-29 | One organization with 8 workers, at most 4 per day; ~1,900 h per season with weekly limits and a schedule; one total cost limit per run; scout test by replaying plans; H-T1 on the greedy planner; shared-rate baseline; harder-to-find patches (switch); weather and leaf-off rules for all agents; all truth in `World`, `Patch`, `ObserverTruth` | decided (DESIGN §2.150–165); §3 and §5 below still describe the old crew and class layout |
 | Build order (§5) | Phase D (specification, no code) first; then a forward build order | proposed, F29 |
 
 **What stays on hold:** §3 and §5 below are the pre-2026-12-17 plan. They are kept because most of their content carries over (F28, decided: earlier decisions stay as defaults), but they are **not** to be built from until SPEC §9 step D6 re-derives them.
@@ -31,7 +32,7 @@ Since 2026-12-17 (DESIGN §2.68–74), the design is being rebuilt **forwards**:
 | Step | Output | Done when |
 |---|---|---|
 | D1 | Agent and object catalog | user confirmed the list (F21–F23) ✔ |
-| D2 | Property and access (getter/setter) tables; requirements R1–R17 | user reviews the tables ✔ (DESIGN §2.127–137) |
+| D2 | Property and access (getter/setter) tables; requirements R1–R19 | user reviews the tables ✔ (DESIGN §2.127–137) |
 | D3 | Capabilities, actions, sampling strategies, drone model | user picks v1 strategies and drone assumptions (F1–F14, F30) ✔ |
 | D4 | Diagrams: Mermaid finalized, then polished HTML | user reviews the diagram |
 | D5 | Hypotheses, testability, testing rules | H0/H1 wording, metric and equal-cost rule agreed (F15–F20, F31) ✔ |
@@ -160,7 +161,7 @@ A timing check here decides whether the **true** field simulation also uses the 
 | Table | Columns |
 |---|---|
 | observers | observer_id, type (human/robot), organization |
-| visits | visit_id, observer_id, date, start, end, access_unit, species_searched, search_complete (bool; the explicit absence entry) |
+| visits | visit_id, observer_id, date, start, end, access_unit, species_searched, absence_declared (bool; the explicit absence entry) |
 | track | visit_id, time, x, y, gps_accuracy |
 | reports | visit_id, time, x, y, species, present (bool), [size_class], [confidence] |
 
@@ -207,7 +208,7 @@ Also the rollout policy for layer B and the "greedy" baseline.
    Priority comes from suitability only (§2.13).
 
 #### Layer B: look-ahead search (online ρPOMDP solver)
-An exact solution is impossible at this size: the pilot area (Eden Prairie, ~93 km²) alone has ~10⁵ cells (≈ 2^100,000 maps), and there are 12,870 crews of 8 out of 16 before any routing. So the solver is an **online tree search** over beliefs with a belief-based reward, in the style of ρPOMCP (Thomas, Hutin & Buffet 2020) or PFT-DPW (Sunberg & Kochenderfer 2018). Citations are from memory; verify them. The method is chosen in M9.
+An exact solution is impossible at this size: the pilot area (Eden Prairie, ~67 km²) alone has ~10⁵ cells (≈ 2^100,000 maps), and there are 12,870 crews of 8 out of 16 before any routing. So the solver is an **online tree search** over beliefs with a belief-based reward, in the style of ρPOMCP (Thomas, Hutin & Buffet 2020) or PFT-DPW (Sunberg & Kochenderfer 2018). Citations are from memory; verify them. The method is chosen in M9.
 
 Each morning:
 1. **Candidates:** layer A produces K candidate day plans (default 20). Diversity comes from varied λ, randomized greedy choices, and the top pick excluded in turn.
@@ -258,15 +259,20 @@ A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs 
 | reclassified land cover (truth only) | 10% of polygons | proposed |
 | season | Apr 1–Nov 30, weekdays minus holidays (~167 days) | §2.21, §2.28 |
 | workday | 8 h including travel | §2.21 |
-| organizations / workers / out per day / robots | 4 / 16 / 8 / 2 (pool) | §2.32, §2.40 |
-| budget | ~2,700 worker-hours per organization per season | §2.40 |
+| organizations / workers / out per day | 1 (the city) / 8 / at most 4 | §2.150, §2.153 |
+| drones / robot dogs | 1 / 1 | proposed, F58 |
+| certified drone pilots | 2 | §2.164 |
+| cost limit | 1,900 human-hours per season incl. machine costs; also ~1,000 and ~3,800 | §2.150, §2.155 |
+| survey limits | 2 days per worker per week; 80 h per week for the crew | §2.154 |
+| hours schedule | even (~54 h a week); compared with saved (80 / ~45 h) | §2.152, §2.154 |
+| harder-to-find patches | off; on: spread 1.0 (F62) | §2.151 |
 | travel | osmnx × 1.2 + 10 min walk-in; walk if < 500 m | §2.27, §2.33 |
 | transect spacing / sight radius / survey speed | 20 m / 5 m / 0.5 m/s | §2.30, proposed |
 | robot | d 0.90, f 0.02, 2 × 90 min, 10 min swap, 15 min setup | §2.29 |
 | team rules | ≤ 2 robots per human, robot ≤ 500 m from its human, team within 1–2 km | §2.9 |
 | reward | priority-weighted map information + λ × reliability information (both in bits) | §2.11, §2.57 |
 | planner | look-ahead on; decides once per day; 20 candidate plans; horizon 5 workdays; greedy rollouts; no discount; simulation budget per day TBD in M9 | §2.60–62 |
-| seasonal detectability | off; when on, d × 1.0 April–September, rising to × 1.25 by Oct 15 and held to Nov 30, capped at 0.99; f unchanged; same curve for robots; shape known to the estimator | §2.63, §2.65–66 |
+| good-visibility windows | on; fall Oct 15 – Nov 30 at full strength (rising from Oct 1), spring Apr 20 – May 15 at half; humans and dogs d × 1.25 at full strength, capped at 0.99; drones through the visibility table; f unchanged; shape known to the estimator | §2.63–66, §2.154, §2.159 |
 | spatial smoothing | infestation level per 150 m block, correlated with neighbours | §2.56 |
 | estimator prior on robot | none (flat) | §2.35 |
 | look-alikes | off | §2.34 |
