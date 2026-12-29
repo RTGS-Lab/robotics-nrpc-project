@@ -8,7 +8,7 @@ Earlier status: **draft, 2026-12-04; partly reviewed 2026-12-06** (P1–P16 all 
 
 ## 0. Revision 2026-12-17: the forward approach (read first)
 
-Since 2026-12-17 (DESIGN §2.68–74), the design is being rebuilt **forwards**: agents and their capabilities first, then objects, read/write contracts, requirements and diagrams (`SPEC.md`), and only then the components and build order in this file. Questions F1–F32 (DESIGN §6) are all answered except **F29** (build order, step D6).
+Since 2026-12-17 (DESIGN §2.68–74), the design is being rebuilt **forwards**: agents and their capabilities first, then objects, read/write contracts, requirements and diagrams (`SPEC.md`), and only then the components and build order in this file. For which questions are still open, see the "Resume here" note in DESIGN.md.
 
 **What changes in this plan:**
 
@@ -31,7 +31,7 @@ Since 2026-12-17 (DESIGN §2.68–74), the design is being rebuilt **forwards**:
 | Step | Output | Done when |
 |---|---|---|
 | D1 | Agent and object catalog | user confirmed the list (F21–F23) ✔ |
-| D2 | Property and access (getter/setter) tables; requirements R1–R16 | user reviews the tables |
+| D2 | Property and access (getter/setter) tables; requirements R1–R17 | user reviews the tables ✔ (DESIGN §2.127–137) |
 | D3 | Capabilities, actions, sampling strategies, drone model | user picks v1 strategies and drone assumptions (F1–F14, F30) ✔ |
 | D4 | Diagrams: Mermaid finalized, then polished HTML | user reviews the diagram |
 | D5 | Hypotheses, testability, testing rules | H0/H1 wording, metric and equal-cost rule agreed (F15–F20, F31) ✔ |

@@ -1,6 +1,6 @@
 # System specification: agents, objects and hypotheses (forward approach)
 
-Status: **draft, started 2026-12-17 (session 5); updated 2026-12-28 (session 9).** Decided items are marked *(decided)* and cite `DESIGN.md` §2; the rest is a draft until the user reviews it (step D4, §9). The questions F1–F36 (`DESIGN.md` §6) are all answered except **F29** (build order, step D6); F37–F46, raised during the D2 review, are answered. No code. This file is specification only.
+Status: **draft, started 2026-12-17 (session 5); updated 2026-12-29 (session 10).** Decided items are marked *(decided)* and cite `DESIGN.md` §2; the rest is a draft until the user reviews it (step D4, §9). The questions F1–F36 (`DESIGN.md` §6) are all answered except **F29** (build order, step D6); F37–F46, raised during the D2 review, are answered; of F49–F51, raised while drawing the diagrams (step D4), only F51 is open. No code. This file is specification only.
 
 **Why this file exists.** On 2026-12-17 the design was reopened (DESIGN §2.68–76) and is now being rebuilt **forwards**. The old plan started from the goal (planner and estimator) and worked back to the workers. The new approach goes the other way:
 1. define each **agent type** and what it can sense and do;
@@ -163,7 +163,7 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | flight time per battery, batteries per day, swap time, setup, teardown, line-of-sight range | P, F | C | *(decided, §2.102)* Placeholders, all editable in config: 25 min usable per battery, 6 batteries/day, 5 min swap, 10 min setup, 5 min teardown, 500 m line of sight. |
 | true detection model: d_D = base rate × visibility(`C_NUM`, date); f_D per area flown | F, M | W, C | *(decided, §2.88)* Base rate and f_D hidden. The visibility table (leaf-on / leaf-off value per class) and leaf-off dates are editable config; all values placeholders. The estimator knows the table's **shape** and learns base rate and f_D (switch: ignore the shape). |
 | output form | hotspot points with confidence, or cell yes/no | all | C | Flags are evidence for the estimator by default (*decided*, §2.83). |
-| pilot_required, line_of_sight range | P, F | C | Rule R7. |
+| pilot_required, line_of_sight range | P, F | C | Rule R7. The pilot is named per site task in `AgentTask.supervisor` (§3.8, §2.143). |
 
 **RobotDog**
 
@@ -176,7 +176,7 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | sight radius 3 m | P, E, F | C | *(decided, §2.134)* Known nominal value; the true value equals it in v1 (§2.132). |
 | gps_sd (8 m) | F, E (as accuracy field), M | C | Same as humans; 3 m is a tested value *(decided, §2.139)*. The estimator uses it (§2.129). |
 | stuck_rate(land cover), time cost per event | P, F | C | *(decided, §2.122)* The dog can get stuck, at a rate per km that depends on land cover; costs dog time and sometimes escort time. Placeholder values in §2.124; whether the planner knows the rates is a draft. |
-| escort_human, max_distance(land cover) | P, F | P (assign), C (limit) | *(decided, §2.125)* Default in view: 100 m open, 30 m forest and shrub; compared with 500 m ("works alone"). |
+| max_distance(land cover) to its escort | P, F | C | The escort is named per site task in `AgentTask.supervisor` (§3.8, §2.143). *(decided, §2.125)* Default in view: 100 m open, 30 m forest and shrub; compared with 500 m ("works alone"). |
 
 ### 3.7 Organization, EquipmentPool
 
@@ -194,8 +194,9 @@ Each property lists **who may read it** (has a getter) and **who may write it** 
 | DayPlan.date, teams | F, M (P owns) | P | Fixed once issued; no re-planning within the day (§2.61, R5). |
 | Team.members, condition | F, M | P | Must pass the team-rule validator (R6). Drone rules *(decided, §2.101)*: at most 1 drone per team in v1 (setting); with more drones later, at least as many humans as drones; the pilot doesn't search while flying; a pilot may escort a dog at the same time; drones don't count toward the ground-robot limits. |
 | SiteTask.site, arrival, time_budget, order | F, M | P | |
-| SiteTask.sequence | F, A | P | e.g. "drone flies first, humans start after its flags arrive". A site task may also be **drone-only** (pilot + drone, Grid survey, no ground search) on any day; the `drone_use` setting can restrict the planner to one kind *(decided, §2.100)*. Also sets the robot dog's role: dog first (scout), same time on a separate part (parallel), or on ground a human covered (calibration) *(decided, §2.87)*. |
+| SiteTask.sequence | F, A | P | e.g. "drone flies first, then humans check its flags". *(decided, §2.142)* While the drone flies, the other humans start on Transects 20 m and switch to the flags when they arrive (setting: wait instead). Flags arrive when the drone lands, plus a processing delay (setting, 0 min). A site task may also be **drone-only** (pilot + drone, Grid survey, no ground search) on any day; the `drone_use` setting can restrict the planner to one kind *(decided, §2.100)*. Also sets the robot dog's role: dog first (scout), same time on a separate part (parallel), or on ground a human covered (calibration) *(decided, §2.87)*. |
 | AgentTask.strategy, strategy_params | F, A | P | Picked from the configured strategy menu (R12). |
+| AgentTask.supervisor | F, A | P | Drone and dog tasks only: the human who pilots or escorts it at this site; can change between sites *(decided, §2.143)*. A pilot must have `can_pilot_drone`; the pilot's own search task starts after landing. |
 | SamplingStrategy.planned_path(site, agent, time, inputs) | F, P (fast model) | none (pure function) | §4. |
 
 ### 3.9 Observation records (append-only)
@@ -307,126 +308,197 @@ Every on-site action requires `status == ON_SITE` and `true_position` inside `cu
 
 ---
 
-## 7. Diagrams (Mermaid, draft)
+## 7. Diagrams (Mermaid, revised 2026-12-29, for review in step D4)
 
-### 7.1 Structure: who is composed of what
+Four small diagrams instead of one large one: places and truth (7.1), agents and plans (7.2), who reads and writes what (7.3), and one day (7.4). They show the main objects and links only; the tables in §3 have every property.
 
-Legend: `*--` composition (the part doesn't exist without the whole); `o--` aggregation (a grouping of things that exist on their own); `-->` uses; `<|--` is a kind of.
+Legend for 7.1 and 7.2: filled diamond = made of (the part doesn't exist without the whole); open diamond = groups things that exist on their own; hollow triangle = is a kind of; plain arrow = uses or points to; dashed arrow = derived link. `<<truth>>` = hidden from the planner, the estimator and the on-site rules (R1).
+
+### 7.1 Places and truth
 
 ```mermaid
 classDiagram
-  direction LR
+  direction TB
 
-  class Planner {
-    +plan_day(date) DayPlan
+  class StudyArea {
+    clip area, Eden Prairie
   }
-  class Estimator {
-    +update(records)
-    +sample_belief()
-    +what_if(observations)
-  }
-  class FieldEngine {
-    +execute(DayPlan) records
-  }
-  class FieldAgent {
-    <<abstract>>
-    id
-    status
-    movement
-    sensor_true (hidden)
-    reaction_rules
-  }
-  class HumanWorker
-  class Drone
-  class RobotDog
-  FieldAgent <|-- HumanWorker
-  FieldAgent <|-- Drone
-  FieldAgent <|-- RobotDog
-
-  class StudyArea
   class AccessUnit {
-    pids
-    geometry
-    suitability
-    access_permission
+    parcel, merged condos or ~4 ha sub-unit
+    owner_category, access_permission
+    airspace
+    suitability, for priority only
+    visit_history, resume_point
   }
-  class Cell
-  class Block
+  class Cell {
+    30 m square, never clipped
+    landcover_fractions
+  }
+  class Block {
+    150 m, for smoothing
+  }
+  class LandCoverPolygon {
+    MLCCS class, public version
+  }
+  class RoadNetwork
   class Depot
   class Organization {
     season_budget_hours
   }
-  class EquipmentPool
   class World {
     <<truth>>
+    land cover, 10% reclassified
   }
   class Patch {
     <<truth>>
+    polygon, diameter, species
   }
 
-  StudyArea *-- AccessUnit
-  StudyArea *-- Cell
-  StudyArea *-- Depot
-  Block o-- Cell
+  StudyArea *-- "many" AccessUnit
+  StudyArea *-- "many" Cell
+  StudyArea *-- "many" LandCoverPolygon
+  StudyArea *-- RoadNetwork
+  StudyArea *-- "many" Depot
+  Block o-- "5 x 5" Cell
   AccessUnit "1..*" -- "1..*" Cell : overlap fraction
-  World *-- Patch
-  Patch ..> Cell : lies in
-  Organization o-- HumanWorker
-  Organization --> Depot
-  EquipmentPool o-- Drone
-  EquipmentPool o-- RobotDog
-  class RobotProfile {
-    platform (speed, battery, limits)
-    sensor
-  }
-  class Weather
-  RobotDog --> RobotProfile
-  FieldEngine --> Weather : reads
-  Planner --> Weather : reads today only
-
-  class DayPlan
-  class Team {
-    condition
-  }
-  class SiteTask {
-    time_budget
-    sequence
-  }
-  class AgentTask
-  class SamplingStrategy {
-    <<interface>>
-    +planned_path(site, agent, time, inputs)
-  }
-  DayPlan *-- Team
-  Team o-- FieldAgent : members
-  Team *-- SiteTask : ordered route
-  SiteTask --> AccessUnit
-  SiteTask *-- AgentTask
-  AgentTask --> FieldAgent
-  AgentTask --> SamplingStrategy
-
-  class Records {
-    <<append-only>>
-    Visit
-    TrackPoint
-    Report
-    Flag
-  }
-  class Belief
-  class ObserverPosterior
-
-  Planner --> Belief : reads
-  Planner --> ObserverPosterior : reads
-  Planner --> DayPlan : writes
-  FieldEngine --> DayPlan : reads
-  FieldEngine --> World : reads truth
-  FieldEngine --> Records : writes
-  Estimator --> Records : reads
-  Estimator --> Belief : writes
-  Estimator --> ObserverPosterior : writes
+  AccessUnit --> RoadNetwork : nearest road node
+  Organization --> "1" Depot : starts and ends days at
+  World *-- "many" Patch
+  Patch ..> Cell : makes occupied
 ```
 
-### 7.2 One day: who talks to whom (condition: humans + drone + robot dog)
+### 7.2 Agents, equipment and plans
+
+```mermaid
+classDiagram
+  direction TB
+
+  class FieldAgent {
+    <<abstract>>
+    status, position
+    movement, energy
+    sensor_nominal_known
+    sensor_true, hidden
+    reaction_rules
+  }
+  class HumanWorker {
+    can_pilot_drone
+    compliance
+  }
+  class Drone {
+    footprint, line spacing
+    batteries, line_of_sight
+  }
+  class RobotDog {
+    max distance to escort
+  }
+  class RobotProfile {
+    platform and sensor values
+    e.g. Go2 EDU Plus
+  }
+  class Organization
+  class EquipmentPool
+
+  class Planner {
+    plan_day(date)
+  }
+  class DayPlan {
+    date
+  }
+  class Team
+  class SiteTask {
+    arrival, time_budget
+    sequence, who goes first
+  }
+  class AgentTask {
+    start offset, time budget
+    supervisor, pilot or escort
+  }
+  class SamplingStrategy {
+    <<interface>>
+    planned_path(site, agent, time, inputs)
+  }
+  class ParallelLines
+  class RandomExploration
+  class HotspotDirected
+  class Path {
+    planned, recorded
+    actual, hidden
+  }
+  class AccessUnit
+
+  FieldAgent <|-- HumanWorker
+  FieldAgent <|-- Drone
+  FieldAgent <|-- RobotDog
+  RobotDog --> RobotProfile
+  Organization o-- "4" HumanWorker
+  EquipmentPool o-- Drone
+  EquipmentPool o-- RobotDog
+
+  Planner --> DayPlan : writes
+  DayPlan *-- "1..*" Team
+  Team o-- "1..*" FieldAgent : members
+  Team *-- "1..*" SiteTask : ordered route
+  SiteTask --> "1" AccessUnit : at
+  SiteTask *-- "1..*" AgentTask
+  AgentTask --> "1" FieldAgent : done by
+  AgentTask --> "0..1" HumanWorker : piloted or escorted by
+  AgentTask --> "1" SamplingStrategy : preset
+  AgentTask --> Path : produces
+  SamplingStrategy <|.. ParallelLines
+  SamplingStrategy <|.. RandomExploration
+  SamplingStrategy <|.. HotspotDirected
+```
+
+### 7.3 Who reads and writes what
+
+Arrows show the direction information flows. Nothing goes from the truth to the planner, the estimator or the on-site rules: only through the field engine, as records.
+
+```mermaid
+flowchart LR
+  subgraph HID["Hidden truth"]
+    T["World: patches, true land cover"]
+    S["True error rates (d, f) per agent"]
+  end
+  subgraph FLD["In the field"]
+    FE["Field engine"]
+    A["On-site reaction rules"]
+  end
+  PUB["Public data and settings<br/>units, land cover, suitability, roads, calendar"]
+  WX["Weather (real past days)"]
+  REC["Records (append-only)<br/>Visit, TrackPoint, Report, Flag"]
+  EST["Estimator (each night)"]
+  BEL["Belief map and observer posteriors"]
+  PL["Planner (each morning)"]
+  DP["DayPlan"]
+  M["Metrics (read only)"]
+
+  T --> FE
+  S --> FE
+  WX --> FE
+  DP --> FE
+  PUB --> FE
+  FE --> REC
+  REC -->|own team, today only| A
+  PUB -->|land cover| A
+  A -->|reorder own path| FE
+  REC --> EST
+  PUB --> EST
+  EST --> BEL
+  BEL --> PL
+  PUB --> PL
+  REC -->|visits, reports, flags| PL
+  WX -->|can the dog work today?| PL
+  PL --> DP
+  BEL --> M
+  T --> M
+  S --> M
+  REC --> M
+```
+
+### 7.4 One day (condition: humans + drone + robot dog)
+
+One example of what the planner can choose: the drone scans first, then the humans check its flags while the dog searches its own part of the site (parallel role). Steps 12 and 13 conflict with the in-view escort rule when Human 2 leaves the dog to check a flag: open question F51.
 
 ```mermaid
 sequenceDiagram
@@ -435,32 +507,45 @@ sequenceDiagram
   participant B as Belief + posteriors
   participant FE as Field engine (sees truth)
   participant D as Drone
-  participant H as Human
+  participant H1 as Human 1 (pilot)
+  participant H2 as Human 2 (escort)
   participant R as Robot dog
   participant L as Records
   participant E as Estimator
 
-  P->>B: read belief, observer posteriors, budgets
-  P->>FE: DayPlan (teams, sites, order, strategies, time)
-  FE->>H: travel to site 1 (with drone and dog)
-  Note over H,R: no sensing or action until ON_SITE (R2)
-  H->>D: launch (human pilots)
-  D->>FE: fly lawnmower strategy
-  FE->>L: drone flags (detections drawn from truth)
-  L-->>H: flags visible to team rules (A)
-  L-->>R: flags visible to team rules (A)
-  par humans and dog search
-    H->>FE: hotspot-directed, then transects
+  Note over P,B: Morning
+  B->>P: belief, posteriors
+  Note over P: also reads budgets, visit history, resume points,<br/>and whether the weather lets the dog work today
+  P->>FE: DayPlan (teams, sites, order, presets, time)
+  Note over FE,L: Day, in 1-minute steps
+  FE->>H1: travel to site 1
+  FE->>H2: travel to site 1, with the dog
+  Note over D,R: no sensing or action until ON_SITE (R2)
+  H1->>D: set up and launch
+  Note over H1: can't search while flying
+  D->>FE: Grid survey
+  H2->>FE: Transects 20 m until the drone lands
+  FE->>L: drone visit, footprint, flags, explicit absence
+  L-->>H1: today's flags
+  L-->>H2: today's flags
+  par after the flight
+    H1->>FE: Hotspot-directed, then Transects 20 m
   and
-    R->>FE: dog transects on lines next to its human (in view)
+    H2->>FE: Hotspot-directed, then Transects 20 m, dog in view
+  and
+    R->>FE: Dog transects 20 m on its own part
   end
-  FE->>L: tracks, reports, explicit absences
-  FE->>H: travel to site 2 ... return to depot
-  E->>L: read all records so far (night)
+  FE->>L: visits, tracks, reports (some with flag_id), explicit absences
+  L-->>H1: the dog's reports also act as flags
+  L-->>H2: the dog's reports also act as flags
+  FE->>H1: next site ... return to depot
+  FE->>H2: next site ... return to depot
+  Note over L,E: Night
+  L->>E: all records so far
   E->>B: update belief and posteriors
 ```
 
-A polished HTML diagram will follow once the model settles (DESIGN §2.73).
+The polished HTML version (`diagrams/system.html`) follows once these are reviewed (DESIGN §2.73, §2.141).
 
 ---
 
