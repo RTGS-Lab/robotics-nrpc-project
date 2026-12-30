@@ -652,6 +652,7 @@ Decides once per day who goes where and how (§2.60–61). An agent.
 | smoothing | enum: blocks / independent cells | E, M | C | §2.51, §2.56. |
 | rate_model | enum: per observer / shared / perfect | E, M | C | Whose error rates are learned: each observer's own (default); one d and f for all human workers (baseline); or none, everyone assumed near-perfect (baseline; d = 0.99, f = 0.01) *(decided, §2.158, §2.168)*. |
 | use_flags | bool | E, M | C | Off = flags are guidance only (§2.83). |
+| robot_dog_prior | enum: unknown / known / wrong | E, M | C | What the estimator believes about the dog's d and f before the season: nothing (default), a narrow guess around the true values, or a narrow guess that is off *(decided, §2.174)*. |
 | use_gps_error | bool | E, M | C | Off = the whole report counts for the cell of its point (§2.129). |
 
 | Method | Called by | What it does |
@@ -668,6 +669,7 @@ Attributes: none.
 |---|---|---|
 | score(belief, world) | main loop | Brier score and the other metrics (§8.4). |
 | log_day(date) | main loop | Saves the day's outputs (R16). |
+| overlap_counts(records) | main loop | Counts the cells searched by two, and by three or more, different observers over the season, also per pair of observers *(decided, §2.174)*. |
 
 #### Calendar
 
@@ -1165,8 +1167,8 @@ A simulation only contains what we put into it. So every hypothesis falls into o
 |---|---|---|---|---|
 | **H-T1** | H0: no difference in map quality between human-only and human-robot teams at equal cost. H1: human-robot teams do better. | **Conditional** | (a) Compare team conditions at **equal cost** (R18) across many paired seasons, on the greedy planner *(decided, §2.160)*. (b) Sweep the assumed robot and drone numbers (accuracy, speed, flight time, canopy effect, stuck rate) to find the **break-even region**, which is the reported answer *(decided, §2.111)*. Three official tests, each against humans only: + drone, + robot dog, + both *(decided, §2.109)*. "Dogs don't pay off in forest yet" would be a valid result. | |
 | **H-T1m** (mechanism) | H0: showing humans the robots' finds on site makes no difference. H1: the gain comes from robots **scanning first** and so directing where humans spend their effort. | **Conditional** | *(decided, §2.156, §2.160)* Run a season normally, then **replay the same day plans with the flags hidden from the team** (`replay_plans_from`, `show_flags_on_site` = off). Team, schedule and cost are the same, so only the information differs. The estimator uses the flags in both. | |
-| **H-SQ1a** | Per-worker (d, f) can be estimated without ground truth from overlapping surveys. | Testable | The estimator recovery test (PLAN M6); vary overlap, number of observers and robot presence. Reported **with and without patches that are harder for everyone to find** (`difficulty_spread`), because a world that matches the estimator's assumptions makes this test too easy *(decided, §2.151, §2.169)*. | |
-| H-SQ1c | Robot-dog visits that overlap with humans improve the estimates of human reliability (the proposal's "reference to a ground-based robot"). | Conditional | Supporting. Seasons with vs without the dog's overlap (calibration) visits, at equal cost; compare the error in the estimated human (d, f). Depends on the assumed dog accuracy. | |
+| **H-SQ1a** | Per-worker (d, f) can be estimated without ground truth from overlapping surveys. | Testable | The estimator recovery test (PLAN M6); vary overlap (two or three observers per cell), number of observers and robot presence. A first version runs early, on made-up data without maps (PLAN M0.5, §2.173). Every run reports its overlap (§2.174). Reported **with and without patches that are harder for everyone to find** (`difficulty_spread`), because a world that matches the estimator's assumptions makes this test too easy *(decided, §2.151, §2.169)*. | |
+| H-SQ1c | Robot-dog visits that overlap with humans improve the estimates of human reliability (the proposal's "reference to a ground-based robot"). | Conditional | Supporting. Seasons with vs without the dog's overlap (calibration) visits, at equal cost; compare the error in the estimated human (d, f). The estimator is given the dog's rates as **unknown** (default), **known** or **wrongly known** *(decided, §2.174)*. Depends on the assumed dog accuracy. | |
 | **H-SQ3** (proposal) | A reliability-aware planner builds a more accurate map than a perfect-detection planner, **a planner that gives all workers one shared error rate**, or current practice. | Conditional | The shared-rate baseline shows whether *individual* reliability matters *(decided, §2.158)*. The gain depends on how different the workers really are. Sweep the spread of worker rates; with identical workers, no gain over the shared rate is expected. Main score: every planner's records go through the same full estimator after the season, so only where people were sent differs; each planner's own map is also reported *(decided, §2.168)*. | |
 | H-LA | Look-ahead beats greedy (DESIGN §2.60). | Testable | Planner comparison within the model. | |
 | H-S | Letting the planner choose the strategy beats fixed transects. | Conditional | Depends on the patch model (e.g. edge following only pays if truth is edge-concentrated). Sweep the patch model. | |

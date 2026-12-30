@@ -287,6 +287,7 @@ A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs 
 | # | Milestone | Done when |
 |---|---|---|
 | M0 | Environment: Python 3.12, `pyproject.toml`, test setup (P1) | tests run |
+| M0.5 | **Early estimator test** on made-up data: worker, cell, coverage, yes/no; no maps, roads or weather (DESIGN §2.173) | a plot of the error in d and f against overlap (two vs three observers per cell), number of workers, and detection that does or does not depend on patch size; the user decides whether to go on |
 | M1 | Map data for Eden Prairie: parcels, allowed land, land cover, grid, roads and travel times, past weather | a map of parcels + land cover + grid looks right; travel times look plausible; no names in any output (checked by a test) |
 | M2 | Classes for all objects and **all three agent types**, with their read/write rules, on one toy parcel | a test shows that the planner and estimator can't read the hidden truth |
 | M3 | World generator, incl. the harder-to-find-patches switch | the user looks at sample patch maps and judges sizes and clustering; the prevalence target is hit |
