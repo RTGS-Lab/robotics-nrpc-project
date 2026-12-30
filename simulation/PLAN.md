@@ -22,10 +22,10 @@ Since 2026-12-17 (DESIGN §2.68–74), the design is being rebuilt **forwards**:
 | Estimator (§3.8) | Drone and dog flags are observations with their own likelihood by default; a switch makes them guidance only | decided (DESIGN §2.83) |
 | Planner (§3.9) | Action = day plan **plus** strategy per agent per site and team makeup; the existing reward already values scouting | decided (DESIGN §2.85, §2.107–108) |
 | Experiments (§3.12) | Team-condition comparison at equal cost with paired seeds, break-even sweeps, mechanism test (scout vs parallel); pre-registered metric and effect size; each run saves the final belief and truth per cell | decided (SPEC §8; DESIGN §2.104–105, §2.108–112) |
-| Design feedback, 2026-12-29 | One organization with 8 workers, at most 4 per day; ~1,900 h per season with weekly limits and a schedule; one total cost limit per run; scout test by replaying plans; H-T1 on the greedy planner; shared-rate baseline; harder-to-find patches (switch); weather and leaf-off rules for all agents; all truth in `World`, `Patch`, `ObserverTruth` | decided (DESIGN §2.150–165); §3 and §5 below still describe the old crew and class layout |
-| Build order (§5) | Phase D (specification, no code) first; then a forward build order | proposed, F29 |
+| Design feedback, 2026-12-29 | One organization with 8 workers, at most 4 per day; ~1,900 h per season with weekly limits and a schedule; one total cost limit per run; scout test by replaying plans; H-T1 on the greedy planner; shared-rate baseline; harder-to-find patches (switch); weather and leaf-off rules for all agents; all truth in `World`, `Patch`, `ObserverTruth` | decided (DESIGN §2.150–165); §3 below still describes the old crew and class layout |
+| Build order (§5) | Phase D (specification, no code) first; then humans only through SQ1 and SQ3, then drone, then dog, then look-ahead | order decided (DESIGN §2.172); milestone table drafted, to be approved |
 
-**What stays on hold:** §3 and §5 below are the pre-2026-12-17 plan. They are kept because most of their content carries over (F28, decided: earlier decisions stay as defaults), but they are **not** to be built from until SPEC §9 step D6 re-derives them.
+**What stays on hold:** §3 below is the pre-2026-12-17 plan (§5 was rewritten on 2026-12-29). It is kept because most of their content carries over (F28, decided: earlier decisions stay as defaults), but it is **not** to be built from until SPEC §9 step D6 re-derives them.
 
 **Phase D: specification, no code** (detail in SPEC §9). Each step ends with something the user looks at:
 
@@ -38,7 +38,7 @@ Since 2026-12-17 (DESIGN §2.68–74), the design is being rebuilt **forwards**:
 | D5 | Hypotheses, testability, testing rules | H0/H1 wording, metric and equal-cost rule agreed (F15–F20, F31) ✔ |
 | D6 | Re-derive §3 components and §5 milestones from the spec | user approves the new build order |
 
-**Proposed forward build order after D6 (F29, not decided):** M0 environment → preprocessing (Eden Prairie) → agents and objects with their access contracts, tested on one toy parcel → world generator → travel → field interactions (strategies, drones, dogs, reaction rules, records) → loop with known rates → estimator with unknown rates → planner (greedy, then team conditions and strategies, then look-ahead) → experiments (H-T1, SQ1, SQ3) → whole county.
+**Build order after D6 (F29, decided, DESIGN §2.172):** see §5.
 
 ---
 
@@ -138,7 +138,7 @@ One interface: "time from A to B". Two implementations:
 Both add park-and-walk-in time (10 min) and walk instead of driving below 500 m. For speed:
 - Times from each depot to every access node are computed once per graph (one shortest-path run per depot) and cached.
 - Times between the day's candidates are computed with a fast library (`scipy.sparse.csgraph` or `igraph`) and cached on disk across days and runs.
-- Timed in milestone M3; if too slow, fall back to coarser caching.
+- Timed in milestone M1; if too slow, fall back to coarser caching.
 
 ### 3.6 `field`: path-mode survey simulation (§2.30, §2.36)
 For each team member and each assigned access unit:
@@ -151,7 +151,7 @@ For each team member and each assigned access unit:
 
    Walking stops when the allotted time runs out, so coverage can be partial.
 3. **Detections:** each true patch within the sight radius of the actual path is reported with probability d_i, once per visit. **False positives** happen as a random process along the path, scaled so that a fully searched, empty 30 m cell yields a false report with probability f_i (P4). Reported positions get GPS error.
-   - **Seasonal detectability (setting, off by default, DESIGN §2.63):** when on, the detection chance on a given date is d_i × s(date), capped at 0.99. The curve s comes from `config/seasonal/<species>.yaml`, per observer type (DESIGN §2.66).
+   - **Good-visibility windows (setting, on by default, DESIGN §2.159, §2.167):** for humans and dogs, the detection chance on a given date is 1 − (1 − d_i)(1 − m × s(date)), with m = 0.5 by default. The window strength s (0–1) comes from `config/seasonal/<species>.yaml`, per observer type (DESIGN §2.66).
 4. **Output:** observation records (§3.7), including the track (one point per 5 s).
 
 A timing check here decides whether the **true** field simulation also uses the fast no-path mode (§2.36). The fast no-path mode is **required in any case** as the look-ahead planner's internal field model (§3.9, DESIGN §2.60). There it works from the belief and public layers only, never the truth, and the information-boundary test covers it.
@@ -189,10 +189,10 @@ Absence comes from two sources: **explicit absence records** (`present = false`;
 - **Services for the look-ahead planner (DESIGN §2.60):**
   - **Sampling from the belief:** draw a possible world (presence in given cells, every observer's d and f, β and block levels). The factorized variational posterior makes this direct.
   - **Fast "what-if" update:** given hypothetical cell observations, update a copy of the belief locally: the touched cells, their blocks (approximately) and the involved observers' Beta posteriors, in one pass with no full re-fit. Target: milliseconds per simulated day. A test compares it with the full fit on the same data.
-- **Seasonal detectability (when on, §2.63):** P(y=1 | z=1) = d_i × s(date) × a, with the shape of s **known** to the estimator (DESIGN §2.65). A switch makes the estimator ignore s (misspecification experiment); learning s comes later.
+- **Good-visibility windows (on by default, §2.159):** for humans and dogs, P(y=1 | z=1) = [1 − (1 − d_i)(1 − m × s(date))] × a, with m and s **known** to the estimator (DESIGN §2.65, §2.167). The weighted-count update above must be extended for this (M6), because misses avoided by good visibility say nothing about d_i. A switch makes the estimator ignore s (misspecification experiment); learning s comes later.
 
 ### 3.9 `planner`: daily plan (look-ahead ρPOMDP planner, DESIGN §2.60)
-The planner decides **once per day** (§2.61) in two layers. Layer A is built first (M5–M8); layer B is added in M9. `planner.lookahead = off` gives the greedy one-day planner, which is also a baseline.
+The planner decides **once per day** (§2.61) in two layers. Layer A is built first (M5–M9); layer B is added in M10. `planner.lookahead = off` gives the greedy one-day planner, which is also a baseline.
 
 #### Layer A: greedy day-plan generator
 Also the rollout policy for layer B and the "greedy" baseline.
@@ -223,7 +223,7 @@ Each morning:
 
 The reward ρ is the same as in layer A; λ stays a setting, and "solver with λ = 0" is an experiment (§2.64).
 
-**Baselines** (§3.6 in DESIGN): random; perfect-detection (assumes d = 1, f = 0 and λ = 0), in both greedy and look-ahead versions; current practice (placeholder rotation, §2.46). **SQ3 comparison:** reliability-aware vs perfect-detection belief × greedy vs look-ahead (2×2). **Optimality check:** mixed-integer programming (e.g. OR-Tools) on small cases measures how far greedy day plans are from optimal (§2.54).
+**Baselines** (§3.6 in DESIGN): random; perfect-detection (assumes d = 0.99, f = 0.01 and λ = 0, DESIGN §2.168), in both greedy and look-ahead versions; current practice (placeholder rotation, §2.46). **SQ3 comparison:** reliability-aware vs perfect-detection belief × greedy vs look-ahead (2×2); main score from the same full estimator run on every planner's records (DESIGN §2.168). **Optimality check:** mixed-integer programming (e.g. OR-Tools) on small cases measures how far greedy day plans are from optimal (§2.54).
 
 ### 3.10 `sim`: loop, calendar, randomness
 - **Calendar:** from `calendar.yaml`, weekdays minus holidays (§2.28).
@@ -260,19 +260,20 @@ A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs 
 | season | Apr 1–Nov 30, weekdays minus holidays (~167 days) | §2.21, §2.28 |
 | workday | 8 h including travel | §2.21 |
 | organizations / workers / out per day | 1 (the city) / 8 / at most 4 | §2.150, §2.153 |
-| drones / robot dogs | 1 / 1 | proposed, F58 |
+| drones / robot dogs | 1 / 1 (settings) | §2.166 |
 | certified drone pilots | 2 | §2.164 |
 | cost limit | 1,900 human-hours per season incl. machine costs; also ~1,000 and ~3,800 | §2.150, §2.155 |
 | survey limits | 2 days per worker per week; 80 h per week for the crew | §2.154 |
-| hours schedule | even (~54 h a week); compared with saved (80 / ~45 h) | §2.152, §2.154 |
-| harder-to-find patches | off; on: spread 1.0 (F62) | §2.151 |
+| hours schedule | even (~54 h a week); compared with saved (80 h in fall / ~48 h otherwise) | §2.152, §2.154, §2.171 |
+| weather limits (daily high, precipitation, wind) | humans −5 to 35 °C, < 10 mm; drones 0 to 40 °C, < 1 mm, < 10 m/s; dog 5 to 35 °C, < 1 mm | §2.126, §2.170 |
+| harder-to-find patches | off; on: spread 1.0, also 1.5 | §2.151, §2.169 |
 | travel | osmnx × 1.2 + 10 min walk-in; walk if < 500 m | §2.27, §2.33 |
 | transect spacing / sight radius / survey speed | 20 m / 5 m / 0.5 m/s | §2.30, proposed |
 | robot | d 0.90, f 0.02, 2 × 90 min, 10 min swap, 15 min setup | §2.29 |
 | team rules | ≤ 2 robots per human, robot ≤ 500 m from its human, team within 1–2 km | §2.9 |
 | reward | priority-weighted map information + λ × reliability information (both in bits) | §2.11, §2.57 |
-| planner | look-ahead on; decides once per day; 20 candidate plans; horizon 5 workdays; greedy rollouts; no discount; simulation budget per day TBD in M9 | §2.60–62 |
-| good-visibility windows | on; fall Oct 15 – Nov 30 at full strength (rising from Oct 1), spring Apr 20 – May 15 at half; humans and dogs d × 1.25 at full strength, capped at 0.99; drones through the visibility table; f unchanged; shape known to the estimator | §2.63–66, §2.154, §2.159 |
+| planner | look-ahead on; decides once per day; 20 candidate plans; horizon 5 workdays; greedy rollouts; no discount; simulation budget per day TBD in M10 | §2.60–62 |
+| good-visibility windows | on; fall Oct 15 – Nov 30 at full strength (rising from Oct 1), spring (Apr 20 – May 15 at half) off, on as an extra test; humans and dogs miss half as many patches at full strength (0.25 and 0.75 also tested); drones through the visibility table; f unchanged; shape known to the estimator | §2.63–66, §2.154, §2.159, §2.167, §2.171 |
 | spatial smoothing | infestation level per 150 m block, correlated with neighbours | §2.56 |
 | estimator prior on robot | none (flat) | §2.35 |
 | look-alikes | off | §2.34 |
@@ -281,21 +282,22 @@ A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs 
 
 ## 5. Build plan
 
-Each milestone ends with something the user can look at. Pilot area first (P2), whole county in M10.
+**Order decided 2026-12-29 (DESIGN §2.172): humans first, all the way to the SQ1 and SQ3 results, then the drone, then the dog. This table is a draft of that order, waiting for the user's approval (step D6).** Each milestone ends with something the user can look at. Pilot area first, whole county in M11.
 
 | # | Milestone | Done when |
 |---|---|---|
 | M0 | Environment: Python 3.12, `pyproject.toml`, test setup (P1) | tests run |
-| M1 | Preprocessing on the pilot area | derived files exist; a map of parcels + land cover + grid looks right; no names in any output (checked by a test) |
-| M2 | World generator | the user looks at sample patch maps and judges sizes and clustering; the prevalence target is hit |
-| M3 | Travel: straight-line, then osmnx + caching | depot→site times look plausible; timing recorded |
-| M4 | Observers + path-mode field simulation + records | a plotted day shows planned vs actual paths and reports; timing decides on the fast mode |
-| M5 | Daily loop with **known** rates, random + simple greedy planner, metrics | a full pilot season runs; map accuracy improves over the season |
-| M6 | Estimator with **unknown** rates | **recovery test:** on synthetic records, estimated (d_i, f_i) converge to the truth as overlap grows (first SQ1 result) |
-| M7 | Robots, team formation, budgets | team rules hold in every plan (tested) |
-| M8 | Reliability-aware reward (λ), baselines, experiment runner | first SQ3 comparison on the pilot area |
-| M9 | Look-ahead ρPOMDP planner (§3.9 layer B): belief sampling + fast what-if update (§3.8), fast no-path internal field model, tree search; seasonal detectability setting | the fast update agrees with the full fit (tested); first greedy vs look-ahead comparison on the pilot area, including λ = 0; planner time per day recorded |
-| M10 | Whole county | a full county season runs on the laptop in acceptable time |
+| M1 | Map data for Eden Prairie: parcels, allowed land, land cover, grid, roads and travel times, past weather | a map of parcels + land cover + grid looks right; travel times look plausible; no names in any output (checked by a test) |
+| M2 | Classes for all objects and **all three agent types**, with their read/write rules, on one toy parcel | a test shows that the planner and estimator can't read the hidden truth |
+| M3 | World generator, incl. the harder-to-find-patches switch | the user looks at sample patch maps and judges sizes and clustering; the prevalence target is hit |
+| M4 | Field simulation with **humans only**, walking transects; records | a plotted day shows planned vs actual paths and reports; timing recorded |
+| M5 | Season loop with **known** error rates: random and simple greedy planner, cost limit, weekly hours, weather, metrics | a full season runs; map accuracy improves over the season |
+| M6 | Estimator with **unknown** error rates | recovery test: estimated d and f approach the truth as overlap grows, with and without harder-to-find patches (**first SQ1 result**) |
+| M7 | Reliability-aware greedy planner (λ), baselines (perfect-detection, shared rate, current practice, random), experiment runner | planners compared, scored with the same estimator (**first SQ3 result**) |
+| M8 | **Drone:** Grid survey, flags, Hotspot-directed search, pilots, airspace | a plotted day shows a flight and the flag checks; humans vs humans + drone at equal cost (**first H-T1 result**) |
+| M9 | **Robot dog:** its strategies and roles, escorts, stuck events; Random exploration; all team rules | all four team conditions compared at equal cost; the replay test for "robots scan first" (**H-T1 and H-T1m**); supporting tests H-SQ1c, H-S, H-W |
+| M10 | Look-ahead planner (§3.9 layer B): belief sampling + fast what-if update (§3.8), fast no-path field model, tree search | the fast update agrees with the full fit (tested); greedy vs look-ahead (H-LA), incl. λ = 0; planner time per day recorded |
+| M11 | Whole county | a full county season runs on the laptop in acceptable time |
 | later | SQ2 (historical organizations), spread and treatment, varying rates, look-alikes on, money, explicit availability, jurisdiction, organization-owned robots, pre-season robot test | — |
 
 **Tests throughout:**
@@ -311,8 +313,8 @@ Each milestone ends with something the user can look at. Pilot area first (P2), 
 - **Truth:** ~10⁵ patch polygons.
 - **Estimator:** seconds per day.
 - **Path mode:** for a day of 8 workers × ~6 h of walking, each step is checked against nearby patches through a spatial index. Probably seconds to a minute per day.
-- **Look-ahead planner:** per real day, ~20 candidates × ~50 simulations × 5 simulated days ≈ 5,000 simulated days. With a full re-fit (~2 s) per simulated day that would be ~3 h per real day, far too slow. With the local what-if update (target: milliseconds) and the fast no-path model it should be seconds to minutes. The simulation budget is a setting; measured in M9.
-- **Total:** without look-ahead, a 167-day county season might take minutes to an hour; with look-ahead, likely hours. Large sweeps go to the cluster (§2.53). To be measured in M4/M9/M10.
+- **Look-ahead planner:** per real day, ~20 candidates × ~50 simulations × 5 simulated days ≈ 5,000 simulated days. With a full re-fit (~2 s) per simulated day that would be ~3 h per real day, far too slow. With the local what-if update (target: milliseconds) and the fast no-path model it should be seconds to minutes. The simulation budget is a setting; measured in M10.
+- **Total:** without look-ahead, a 167-day county season might take minutes to an hour; with look-ahead, likely hours. Large sweeps go to the cluster (§2.53). To be measured in M4/M10/M11.
 
 ---
 
@@ -328,10 +330,10 @@ Each milestone ends with something the user can look at. Pilot area first (P2), 
 
 **Also decided 2026-12-06:** P16 optional coarse size class on detections, recorded but unused by the v1 estimator (DESIGN §2.59).
 
-**Decided 2026-12-10:** look-ahead ρPOMDP planner in v1 as M9, after greedy; decides once per day; horizon 5 workdays; seasonal detectability as a setting; λ stays, "λ = 0" is an experiment (DESIGN §2.60–64).
+**Decided 2026-12-10:** look-ahead ρPOMDP planner in v1 as M9 (now M10), after greedy; decides once per day; horizon 5 workdays; seasonal detectability as a setting; λ stays, "λ = 0" is an experiment (DESIGN §2.60–64).
 
 **Also decided 2026-12-10:** P17 option (a): the estimator knows the seasonal curve's shape; "ignore" is a switch, "learn" comes later (DESIGN §2.65). P18 default curve accepted for now, same for robots, every value editable in `config/seasonal/` (§2.66).
 
 **Still open:** none of P1–P18. The record format is the draft data spec for the group's phone app and will change over time.
 
-**Revised 2026-12-17:** P2 is now **Eden Prairie** (DESIGN §2.70). Questions **F1–F32** (forward approach) are in DESIGN §6; all are answered except F29 (as of 2026-12-23).
+**Revised 2026-12-17:** P2 is now **Eden Prairie** (DESIGN §2.70). Questions **F1–F32** (forward approach) are in DESIGN §6; all are answered (F29 on 2026-12-29).

@@ -1,6 +1,6 @@
 # System specification: agents, objects and hypotheses (forward approach)
 
-Status: **draft, started 2026-12-17 (session 5); updated 2026-12-29 (session 10).** Decided items are marked *(decided)* and cite `DESIGN.md` §2; the rest is a draft until the user reviews it (step D4, §9). The questions F1–F36 (`DESIGN.md` §6) are all answered except **F29** (build order, step D6); F37–F46, raised during the D2 review, are answered; F49–F57, raised during step D4 and the design feedback of 2026-12-29 (DESIGN §2.150–164), are answered. Details still to confirm with the user: F58–F63 (`DESIGN.md` §6). No code. This file is specification only.
+Status: **draft, started 2026-12-17 (session 5); updated 2026-12-29 (session 11).** Decided items are marked *(decided)* and cite `DESIGN.md` §2; the rest is a draft until the user reviews it (step D4, §9). The questions F1–F36 (`DESIGN.md` §6) are all answered; F37–F46, raised during the D2 review, are answered; F49–F57, raised during step D4 and the design feedback of 2026-12-29 (DESIGN §2.150–164), are answered. So are F58–F63 (§2.166–171). No code. This file is specification only.
 
 **Why this file exists.** On 2026-12-17 the design was reopened (DESIGN §2.68–76) and is now being rebuilt **forwards**. The old plan started from the goal (planner and estimator) and worked back to the workers. The new approach goes the other way:
 1. define each **agent type** and what it can sense and do;
@@ -287,7 +287,7 @@ One field agent's hidden sensor values, drawn once per run (§2.10, §2.44).
 | Attribute | Type / units | Read | Write | Notes |
 |---|---|---|---|---|
 | agent_id | str | F, M | W | Links it to the FieldAgent. |
-| d | probability | F, M | W | Detection rate for a patch of normal difficulty. Dog placeholder 0.90 (§2.29), not in any spec sheet. Drone: the base rate, multiplied by visibility(`C_NUM`, date) *(decided, §2.88)*. |
+| d | probability | F, M | W | Detection rate for a patch of normal difficulty, outside the good-visibility windows. Dog placeholder 0.90 (§2.29), not in any spec sheet. Drone: the base rate, multiplied by visibility(`C_NUM`, date) *(decided, §2.88)*. |
 | f | probability | F, M | W | False-positive rate. Dog placeholder 0.02. Drone: per area flown *(decided, §2.88)*. |
 | sight_radius | m | F, M | W | Equals the nominal one in v1; a setting lets it differ *(decided, §2.132)*. |
 | size_class_noise | probability table | F, M | W | How often the size class is misjudged (§2.59). |
@@ -315,7 +315,7 @@ What every field agent has. HumanWorker, Drone and RobotDog add their own attrib
 | gps_sd | m | F, E (as accuracy field), M | C | Human 8, dog 8 (3 is a tested value) *(decided, §2.139)*, drone 3 (flag position, §2.94). The estimator uses it (§2.129). |
 | nominal_sight_radius | m | P, E, F | C | What the system is allowed to know: human 5, dog 3 *(decided, §2.132, §2.134)*. Drones use `footprint_width`. |
 | energy_left | min | P (plan), F, A, M | F | Battery left (dog, drone) or workday left (human). |
-| weather_limits | allowed range of daily high °C, precipitation mm, wind m/s | P, F | C | No work on days outside them. **Every agent type has limits** *(decided, §2.159)*; values are placeholders (F59). A switch turns them off. |
+| weather_limits | allowed range of daily high °C, precipitation mm, wind m/s | P, F | C | No work on days outside them. **Every agent type has limits** *(decided, §2.159)*; the temperature is the daily high. Humans: −5 to 35 °C, under 10 mm. Drones: 0 to 40 °C, under 1 mm, wind below 10 m/s (also run without the wind rule) *(decided, §2.170)*. Dogs: from their profile. All placeholders. A switch turns them off. |
 | reaction_rules | pluggable on-site policy | F | C | §2.72. Inputs: only what the team sensed today plus public land cover, never the belief (§2.91). Which presets react to flags: a setting with three levels, preset only (default) / nearby flags / all flags *(decided, §2.93)*. |
 | hours_used_today | h | P, M | F | Counts against the organization's budget. |
 
@@ -425,8 +425,8 @@ The drones and dogs shared by all organizations (§2.40).
 
 | Attribute | Type / units | Read | Write | Notes |
 |---|---|---|---|---|
-| drones | list[Drone] | P, F | C | Which ones exist depends on the run's team condition (§2.108). The number is stated for every run (§2.155; default: F58). |
-| robot_dogs | list[RobotDog] | P, F | C | As above. |
+| drones | list[Drone] | P, F | C | Which ones exist depends on the run's team condition (§2.108). How many: `Config.drone_count`. |
+| robot_dogs | list[RobotDog] | P, F | C | As above; how many: `Config.robot_dog_count`. |
 | available_today | list[Drone or RobotDog] | P, F | C / F | Leaves out those in use or charging. |
 
 Methods: none.
@@ -627,7 +627,7 @@ Decides once per day who goes where and how (§2.60–61). An agent.
 | prevalence_target | share of habitable cells | W, M | C | 20% (§2.31). |
 | patch_size_distribution | distribution, m | W, M | C | Lognormal, median 8, 90th percentile 35 (§2.39). |
 | reclassified_share | share | W, M | C | 10% (§2.47). |
-| difficulty_spread | standard deviation, log-odds | W, M | C | How much patches differ in `Patch.difficulty` *(decided, §2.151)*. 0 = switch off; on: 1.0 (placeholder, F62). |
+| difficulty_spread | standard deviation, log-odds | W, M | C | How much patches differ in `Patch.difficulty` *(decided, §2.151)*. 0 = switch off; on: 1.0, and 1.5 as an extra test *(decided, §2.169)*. |
 
 | Method | Called by | What it does |
 |---|---|---|
@@ -650,7 +650,7 @@ Decides once per day who goes where and how (§2.60–61). An agent.
 | min_coverage | share | E, M | C | 10% (§2.52). |
 | patch_size_assumption | distribution, m | E, M | C | The patch sizes assumed when computing coverage: the chance that a patch came within sight, averaged over this distribution *(decided, §2.157; replaces the single 8 m of §2.136)*. Default: the same shape as `patch_size_distribution`; wrong shapes are tested too. |
 | smoothing | enum: blocks / independent cells | E, M | C | §2.51, §2.56. |
-| rate_model | enum: per observer / shared / perfect | E, M | C | Whose error rates are learned: each observer's own (default); one d and f for all human workers (baseline); or none, everyone assumed near-perfect (baseline; d = 0.99, f = 0.01, F60) *(decided, §2.158)*. |
+| rate_model | enum: per observer / shared / perfect | E, M | C | Whose error rates are learned: each observer's own (default); one d and f for all human workers (baseline); or none, everyone assumed near-perfect (baseline; d = 0.99, f = 0.01) *(decided, §2.158, §2.168)*. |
 | use_flags | bool | E, M | C | Off = flags are guidance only (§2.83). |
 | use_gps_error | bool | E, M | C | Off = the whole report counts for the cell of its point (§2.129). |
 
@@ -676,8 +676,8 @@ Attributes: none.
 | season_start, season_end | date | all | C | Apr 1 – Nov 30 (§2.28). |
 | holidays | list[date] | all | C | |
 | hours_per_day | h | all | C | 8, including travel. |
-| good_visibility_windows | list[(start, end, strength 0–1)] | all | C | When buckthorn is green and its surroundings are bare: Oct 15 – Nov 30 (1.0, rising from 0 over Oct 1–15 as in §2.66) and Apr 20 – May 15 (0.5; less certain, 0 = off; F61) *(decided, §2.154, §2.159)*. |
-| fall_detection_factor | factor, per agent type | all | C | Multiplies the true d of humans and dogs in a window of strength 1: 1.25, capped at 0.99 (§2.66; now on by default, F63). The estimator knows the windows and this factor (§2.65). Drones use their `visibility_table` instead, so nobody gets the benefit twice. |
+| good_visibility_windows | list[(start, end, strength 0–1)] | all | C | When buckthorn is green and its surroundings are bare: Oct 15 – Nov 30 (1.0, rising from 0 over Oct 1–15 as in §2.66) *(decided, §2.154, §2.159)*. A spring window, Apr 20 – May 15 at strength 0.5 (half the fall benefit), is off by default and an extra test, because the evidence for it is weak *(decided, §2.171)*. |
+| missed_share_removed | share 0–1, per agent type | all | C | In a window of strength s, humans and dogs miss fewer patches: detection that day = 1 − (1 − d) × (1 − this share × s). Default 0.5; 0.25 and 0.75 are tested *(decided, §2.167)*. Example at full strength: 75% → 88%. The estimator knows the windows and this share (§2.65). Drones use their `visibility_table` instead, so nobody gets the benefit twice. |
 
 | Method | Called by | What it does |
 |---|---|---|
@@ -691,7 +691,7 @@ Real past days, one past year per simulated season (§2.126).
 | source_year | year | M | C | The same for all team conditions. |
 | daily_high | °C per date | F, M | C | Not read by the planner *(decided, §2.133)*. |
 | precipitation | mm per date | F, M | C | As above. |
-| wind | m/s per date | F, M | C | As above. |
+| wind | m/s per date | F, M | C | The day's fastest 2-minute wind *(decided, §2.170)*. Not read by the planner. |
 | usable_day_share | share per month and agent type | P, F, M | C | What the planner uses for later days *(decided, §2.133)*. |
 
 | Method | Called by | What it does |
@@ -715,10 +715,11 @@ Real past days, one past year per simulated season (§2.126).
 | Attribute | Type / units | Read | Write | Notes |
 |---|---|---|---|---|
 | team_condition | enum, four values | all | C | §2.75, §2.108. |
+| drone_count, robot_dog_count | count | all | C | How many exist when the team condition includes them. Default 1 and 1 *(decided, §2.166)*. |
 | drone_use | enum: planner_chooses / same_day_only / drone_only_days | P, M | C | §2.100. |
 | machine_cost_weights | w_R, w_D | P, M | C | §2.105, §2.123. |
 | season_cost_limit | human-hours, machine costs included | P, F, M | C | **The same for every team condition** *(decided, §2.155)*. Default 1,900. |
-| hours_schedule | enum: even / saved | P, M | C | Even (default), or more hours in the good-visibility windows *(decided, §2.152, §2.154)*. |
+| hours_schedule | enum: even / saved | P, M | C | Even (default), or more hours in the good-visibility windows (80 h a week in fall, about 48 h otherwise) *(decided, §2.152, §2.154, §2.171)*. |
 | show_flags_on_site | bool | F, A, M | C | Off = flags reach only the records, not the team. For the scout test *(decided, §2.156)*. |
 | replay_plans_from | run id or none | F, M | C | Executes another run's DayPlans instead of planning (§2.156). |
 
@@ -821,7 +822,7 @@ Every on-site action requires `status == ON_SITE` and the agent's actual positio
 | R13 | Management actions (spraying, cutting, …) exist in the interface as a pluggable list of action types, but all are disabled in v1 (static world). v1 drones only spot. | §2.20, §2.82 |
 | R14 | Metrics may read everything but write nothing back into the simulation. | §3.1 |
 | R15 | The field engine advances in fixed time steps (default 1 minute, a setting). Detection is checked along the whole path covered in each step, and records keep exact times. The clock is separate from the rest of the code, so it can be replaced *(decided, §2.119)*. | F26 |
-| R16 | Each run saves at least the final belief and the truth per cell, so that tests and cell-based metrics can change without rerunning (§8.4). | §2.110 |
+| R16 | Each run saves at least its records, the final belief and the truth per cell, so that tests and cell-based metrics can change without rerunning, and records can be put through another estimator (§8.4). | §2.110, §2.168 |
 | R17 | Every object's properties and their read/write roles are declared in one place, so a property can be added, removed or changed without touching unrelated code *(decided, §2.127)*. | Flexibility rule (CLAUDE.md) |
 | R18 | Every run has one total cost limit, the same for all team conditions: human hours + machine costs. No plan may exceed what is left of it, and the run states how many drones and dogs it has. | §2.155 |
 | R19 | No worker surveys more than `survey_days_per_week_max` days a week, no more than `crew_per_day_max` workers go out per day, and the crew stays within `weekly_hours_plan` and `weekly_hours_max`. | §2.154 |
@@ -1162,11 +1163,11 @@ A simulation only contains what we put into it. So every hypothesis falls into o
 
 | ID | Null H0 / alternative H1 | Kind | How the simulation addresses it | Questions |
 |---|---|---|---|---|
-| **H-T1** | H0: no difference in map quality between human-only and human-robot teams at equal cost. H1: human-robot teams do better. | **Conditional** | (a) Compare team conditions at **equal cost** (R18) across many paired seasons, on the greedy planner *(decided, §2.160)*. (b) Sweep the assumed robot and drone numbers (accuracy, speed, flight time, canopy effect, stuck rate) to find the **break-even region**, which is the reported answer *(decided, §2.111)*. Three official tests, each against humans only: + drone, + robot dog, + both *(decided, §2.109)*. "Dogs don't pay off in forest yet" would be a valid result. | F58 |
+| **H-T1** | H0: no difference in map quality between human-only and human-robot teams at equal cost. H1: human-robot teams do better. | **Conditional** | (a) Compare team conditions at **equal cost** (R18) across many paired seasons, on the greedy planner *(decided, §2.160)*. (b) Sweep the assumed robot and drone numbers (accuracy, speed, flight time, canopy effect, stuck rate) to find the **break-even region**, which is the reported answer *(decided, §2.111)*. Three official tests, each against humans only: + drone, + robot dog, + both *(decided, §2.109)*. "Dogs don't pay off in forest yet" would be a valid result. | |
 | **H-T1m** (mechanism) | H0: showing humans the robots' finds on site makes no difference. H1: the gain comes from robots **scanning first** and so directing where humans spend their effort. | **Conditional** | *(decided, §2.156, §2.160)* Run a season normally, then **replay the same day plans with the flags hidden from the team** (`replay_plans_from`, `show_flags_on_site` = off). Team, schedule and cost are the same, so only the information differs. The estimator uses the flags in both. | |
-| **H-SQ1a** | Per-worker (d, f) can be estimated without ground truth from overlapping surveys. | Testable | The estimator recovery test (PLAN M6); vary overlap, number of observers and robot presence. Reported **with and without patches that are harder for everyone to find** (`difficulty_spread`), because a world that matches the estimator's assumptions makes this test too easy *(decided, §2.151)*. | F62 |
+| **H-SQ1a** | Per-worker (d, f) can be estimated without ground truth from overlapping surveys. | Testable | The estimator recovery test (PLAN M6); vary overlap, number of observers and robot presence. Reported **with and without patches that are harder for everyone to find** (`difficulty_spread`), because a world that matches the estimator's assumptions makes this test too easy *(decided, §2.151, §2.169)*. | |
 | H-SQ1c | Robot-dog visits that overlap with humans improve the estimates of human reliability (the proposal's "reference to a ground-based robot"). | Conditional | Supporting. Seasons with vs without the dog's overlap (calibration) visits, at equal cost; compare the error in the estimated human (d, f). Depends on the assumed dog accuracy. | |
-| **H-SQ3** (proposal) | A reliability-aware planner builds a more accurate map than a perfect-detection planner, **a planner that gives all workers one shared error rate**, or current practice. | Conditional | The shared-rate baseline shows whether *individual* reliability matters *(decided, §2.158)*. The gain depends on how different the workers really are. Sweep the spread of worker rates; with identical workers, no gain over the shared rate is expected. | F60 |
+| **H-SQ3** (proposal) | A reliability-aware planner builds a more accurate map than a perfect-detection planner, **a planner that gives all workers one shared error rate**, or current practice. | Conditional | The shared-rate baseline shows whether *individual* reliability matters *(decided, §2.158)*. The gain depends on how different the workers really are. Sweep the spread of worker rates; with identical workers, no gain over the shared rate is expected. Main score: every planner's records go through the same full estimator after the season, so only where people were sent differs; each planner's own map is also reported *(decided, §2.168)*. | |
 | H-LA | Look-ahead beats greedy (DESIGN §2.60). | Testable | Planner comparison within the model. | |
 | H-S | Letting the planner choose the strategy beats fixed transects. | Conditional | Depends on the patch model (e.g. edge following only pays if truth is edge-concentrated). Sweep the patch model. | |
 | H-W (waiting) | Saving hours for the good-visibility windows beats spreading them evenly. | Conditional | *(decided, §2.152, §2.154)* Same total hours: `hours_schedule` even vs saved. Sweep the strength of the visibility benefit, and run 128 h/week as the most that saving could achieve. | |
@@ -1188,7 +1189,7 @@ The simulation's honest answer to H-T1 is therefore something like "teams with d
 - **Same rules for everyone** *(decided, §2.159)*. Humans, dogs and drones all have weather limits, and all benefit from the good-visibility windows, each with its own strength.
 - **Paired seeds.** Every condition runs on the same true worlds and the same worker draws (common random numbers), so differences come from the condition, not from luck.
 - **Effect size, not just p-values.** With enough simulated seasons, any tiny difference becomes "significant". Report the difference with an interval, and decide in advance the **smallest difference that matters**. *(decided, §2.110)* It is the improvement humans only would get from 10% more human hours (one extra set of humans-only seasons, with a cost limit of 2,090 instead of 1,900). Each of the three official tests uses a 98.3% interval on the per-world improvement, compared with that bar: above it = meaningfully better, within ± the bar = no meaningful difference (H0), below −bar = meaningfully worse, otherwise unclear. Paired t-test p-values are also reported. A trial of ~10 worlds fixes the final number of new worlds.
-- **Analysis is separate from the simulation** (§2.110). It reads saved outputs only, so tests and cell-based metrics can change without rerunning. Each run must therefore save at least the final belief and the truth per cell.
+- **Analysis is separate from the simulation** (§2.110). It reads saved outputs only, so tests and cell-based metrics can change without rerunning. Each run must therefore save at least its records, the final belief and the truth per cell.
 
 ---
 
@@ -1201,5 +1202,5 @@ The simulation's honest answer to H-T1 is therefore something like "teams with d
 | D3 | Capabilities, actions and sampling strategies (§4–5) | user picks the v1 strategies and drone model (F1–F14): ✔ (§2.84–103, §2.115–117) |
 | D4 | Diagrams: Mermaid finalized, then the polished HTML; a 1–2 page plain-language overview (§2.118) | user reviews the diagram and the overview. Diagrams changed again on 2026-12-29 after the design feedback (§2.150–164) |
 | D5 | Hypotheses and testing rules (§8) | user agrees on H0/H1 wording, metric, equal-cost rule (F15–F20) ✔ (§2.104–113) |
-| D6 | Re-derive PLAN.md components and milestones from the spec | user approves the new build order; then the user updates the proposal (§2.113) |
+| D6 | Re-derive PLAN.md components and milestones from the spec | user approves the new build order; then the user updates the proposal (§2.113). Order decided (§2.172); milestones drafted in PLAN §5 on 2026-12-29, to be approved; PLAN §3 still to do |
 | then | M0 … (PLAN.md §5, revised) | as before: only when the user says to start |
