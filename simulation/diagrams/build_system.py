@@ -116,7 +116,7 @@ f.line([(290,110),(380,110)],'arr')
 f.line([(620,110),(760,110)],'arr',label='writes',at=(690,102))
 f.line([(980,110),(1070,110)],'arr')
 f.line([(155,44),(155,20),(1145,20),(1145,70)],'arr',dash=True,label='truth, for scoring only',at=(650,25))
-f.line([(790,220),(790,284)],'arr',label='own team, today only',at=(800,257),anchor='start')
+f.line([(790,220),(790,284)],'arr',label='own team + open finds',at=(800,257),anchor='start')
 f.line([(590,317),(520,317),(520,220)],'arr',label='reorder own path',at=(530,257),anchor='start')
 f.line([(440,436),(440,220)],'arr',label='DayPlan',at=(432,320),anchor='end')
 f.line([(960,220),(960,436)],'arr',label='all records so far',at=(968,330),anchor='start')
@@ -130,9 +130,9 @@ F1=f.out()
 f=Fig(1420,640,'Class diagram of places and the hidden truth.','f2')
 f.zone(1130,14,280,578,'Hidden truth','z-wld')
 f.cls('StudyArea',325,20,170,'b-rec',['name','clip_area'])
-f.cls('Organization',935,20,180,'b-rec',['organization_id','season_budget_hours'])
+f.cls('Organization',935,20,180,'b-rec',['organization_id','staff_hours_limit'])
 f.cls('RoadNetwork',20,190,180,'b-rec',['nodes','edges','edge_travel_times'])
-au=f.cls('AccessUnit',310,190,200,'b-rec',['unit_id','owner_category','access_permission','airspace','suitability','landcover_fractions','visit_history','finished_lines'])
+au=f.cls('AccessUnit',310,190,200,'b-rec',['unit_id','owner_category','access_permission','drone_permission','airspace','suitability','landcover_fractions','visit_history','finished_lines'])
 bl=f.cls('Block',580,190,150,'b-rec',['block_id','neighbors'])
 f.cls('LandCoverPolygon',760,190,170,'b-rec',['class_code','class_name'])
 f.cls('Depot',960,190,140,'b-rec',['depot_id','location'])
@@ -167,12 +167,12 @@ f.cls('Path',1220,40,160,'b-rec',['planned_points'])
 f.cls('AccessUnit',670,220,150,'b-rec',['unit_id'])
 fa=f.cls('FieldAgent',425,290,200,'c-grn',['agent_id','status','current_site','speed','energy_left','weather_limits','reaction_rules'],['travel_to(site)','execute(agent_task)','report_absence()','return_to_depot()'],stereo='abstract')
 R3=fa+80
-rp=f.cls('RobotProfile',20,R3,190,'c-org',['model_name','battery_minutes','stuck_rate','max_escort_distance'])
+rp=f.cls('RobotProfile',20,R3,190,'c-org',['model_name','battery_minutes','speed','time_loss_share'])
 do=f.cls('RobotDog',280,R3,150,'c-org',['profile'],['setup()','teardown()','swap_battery()','react(flags)'])
 dr=f.cls('Drone',470,R3,210,'c-org',['footprint_width','battery_minutes','line_of_sight_range','visibility_table'],['setup()','teardown()','swap_battery()','flag(point, confidence)'])
 hu=f.cls('HumanWorker',725,R3,205,'c-grn',['can_pilot_drone','survey_days_per_week_max'],['react(flags)'])
 ep=f.cls('EquipmentPool',270,R3+262,170,'b-rec',['available_today'])
-og=f.cls('Organization',735,R3+190,180,'b-rec',['organization_id','season_budget_hours'])
+og=f.cls('Organization',735,R3+190,180,'b-rec',['organization_id','staff_hours_limit'])
 f.cls('SamplingStrategy',1010,290,322,'b-res',['preset_name'],['planned_path(site, agent, time, inputs)'],stereo='interface')
 sy=290+45+30+30
 f.cls('ParallelLines',1010,sy+90,140,'b-res',['line_spacing','orientation','start_corner'])
@@ -211,8 +211,8 @@ def bar(i,a,b,st,*tx):
     f.b.append(o)
 bar(0,170,320,'b-resf','Writes one DayPlan')
 for i in(1,3): bar(i,348,418,'b-rec','Travel'); bar(i,990,1072,'b-rec','Next site,','then depot')
-bar(1,428,980,'c-grn','Transects 20 m, staying next to the dog')
-bar(2,428,508,'c-org','Set up'); bar(2,518,980,'c-org','Dog transects 20 m, in view of its escort')
+bar(1,428,508,'c-grn','Sets up','the dog'); bar(1,518,980,'c-grn','Transects 20 m, staying next to the dog')
+bar(2,428,508,'c-org','Set up'); bar(2,518,980,'c-org','Dog transects 20 m, beside its escort')
 bar(3,428,640,'c-grn','Sets up and flies the drone;','can’t search meanwhile'); bar(3,690,980,'c-grn','Checks flags, nearest first,','then transects')
 bar(4,508,640,'c-org','Grid survey')
 bar(5,560,740,'b-rec','Flight: visit, footprint,','flags, explicit absence'); bar(5,840,1072,'b-rec','Ground: visits, tracks, reports,','explicit absences')
@@ -338,7 +338,7 @@ page=f'''<!DOCTYPE html>
 <p>The planner returns a single <code>DayPlan</code>. Inside it are the teams, each team’s sites in order, and what each person or robot does at each site.</p>
 <figure><div class="scroll">{F3}</div>{key}<div class="key">{sw('b-res','plans and strategies')}{sw('c-grn','people, and what all agents share')}{sw('c-org','robots')}{sw('b-rec','other objects')}</div><figcaption>Every drone or dog task names a human supervisor, who can change from site to site. Another dog model is just another <code>RobotProfile</code>.</figcaption></figure></div></section>
 <section class="band" id="day"><div class="wrap"><h2>One day with a drone and a robot dog</h2>
-<p>This is one example of what the planner can choose: the drone scans first and guides Human 1, while Human 2 and the dog search as a pair.</p>
+<p>This is one example of what the planner can choose, with the drone’s flags delivered the same day (by default they arrive the next workday): the drone scans first and guides Human 1, while Human 2 and the dog search as a pair.</p>
 <figure><div class="scroll">{F4}</div><figcaption>The order matters here; the lengths are not to scale. No one searches before reaching the site. The plan doesn’t change during the day.</figcaption></figure></div></section>
 <section class="band" id="classes"><div class="wrap"><h2>All {len(classes)} classes</h2><p>Open a class to see its attributes and methods. Numbers are defaults, and most are placeholders that can be changed in the settings.</p>{ref}</div></section>
 <footer class="band"><div class="wrap">Drawn from the system specification (simulation/SPEC.md) as of {datetime.date.today():%d %B %Y}. That file is the source if the two ever differ.</div></footer>

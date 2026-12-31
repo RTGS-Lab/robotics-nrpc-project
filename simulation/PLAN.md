@@ -21,9 +21,9 @@ Since 2026-12-17 (DESIGN §2.68–74), the design is being rebuilt **forwards**:
 | Record format (§3.7) | New `strategy` field on visits; new **Flag** record (drone or dog hotspot, with confidence) | draft (SPEC §3.9); flags are evidence by default (DESIGN §2.83) |
 | Estimator (§3.8) | Drone and dog flags are observations with their own likelihood by default; a switch makes them guidance only | decided (DESIGN §2.83) |
 | Planner (§3.9) | Action = day plan **plus** strategy per agent per site and team makeup; the existing reward already values scouting | decided (DESIGN §2.85, §2.107–108) |
-| Experiments (§3.12) | Team-condition comparison at equal cost with paired seeds, break-even sweeps, mechanism test (scout vs parallel); pre-registered metric and effect size; each run saves the final belief and truth per cell | decided (SPEC §8; DESIGN §2.104–105, §2.108–112) |
-| Design feedback, 2026-12-29 | One organization with 8 workers, at most 4 per day; ~1,900 h per season with weekly limits and a schedule; one total cost limit per run; scout test by replaying plans; H-T1 on the greedy planner; shared-rate baseline; harder-to-find patches (switch); weather and leaf-off rules for all agents; all truth in `World`, `Patch`, `ObserverTruth` | decided (DESIGN §2.150–165); §3 below still describes the old crew and class layout |
-| Build order (§5) | Phase D (specification, no code) first; then humans only through SQ1 and SQ3, then drone, then dog, then look-ahead | order decided (DESIGN §2.172); milestone table drafted, to be approved |
+| Experiments (§3.12) | Team-condition comparison at equal cost with paired seeds, break-even sweeps, mechanism test (robots' observations used vs hidden during the season, DESIGN §2.177); pre-registered metric and effect size; each run saves the final belief and truth per cell | decided (SPEC §8; DESIGN §2.104–105, §2.108–112) |
+| Design feedback, 2026-12-29 | One organization with 8 workers, at most 4 per day; ~1,900 h per season with weekly limits and a schedule; one total cost limit per run; scout test by replaying plans (replaced by DESIGN §2.177); H-T1 on the greedy planner; shared-rate baseline; harder-to-find patches (switch); weather and leaf-off rules for all agents; all truth in `World`, `Patch`, `ObserverTruth` | decided (DESIGN §2.150–165); §3 below still describes the old crew and class layout |
+| Build order (§5) | Phase D (specification, no code) first; then humans only through SQ1 and SQ3, then a simple dog, then the drone, then look-ahead | order decided (DESIGN §2.172, §2.184); milestone table drafted, to be approved |
 
 **What stays on hold:** §3 below is the pre-2026-12-17 plan (§5 was rewritten on 2026-12-29). It is kept because most of their content carries over (F28, decided: earlier decisions stay as defaults), but it is **not** to be built from until SPEC §9 step D6 re-derives them.
 
@@ -90,6 +90,8 @@ simulation/
 
 ## 3. Components
 
+> **OLD DESIGN: don't build from this section.** It still describes 16 workers, d_R 0.90, f 0.05, robot GPS 3 m and 2 × 90 min batteries. Current values: §4; current objects: SPEC. It is rewritten in step D6.
+
 ### 3.1 `prep`: one-time preprocessing
 Every step takes an optional **clip area**, so the whole pipeline can run on a pilot area first (P2). Outputs are GeoParquet in **EPSG:26915** (UTM 15N, metres; same as MLCCS).
 
@@ -150,7 +152,7 @@ For each team member and each assigned access unit:
    - for humans, a chance of straying.
 
    Walking stops when the allotted time runs out, so coverage can be partial.
-3. **Detections:** each true patch within the sight radius of the actual path is reported with probability d_i, once per visit. **False positives** happen as a random process along the path, scaled so that a fully searched, empty 30 m cell yields a false report with probability f_i (P4). Reported positions get GPS error.
+3. **Detections:** each true patch within the sight radius of the actual path is reported with probability d_i, once per visit. **False positives** happen as a random process along the path, scaled so that an empty 30 m cell whose ground is all looked at yields a false report with probability f_i (DESIGN §2.186). Reported positions get GPS error.
    - **Good-visibility windows (setting, on by default, DESIGN §2.159, §2.167):** for humans and dogs, the detection chance on a given date is 1 − (1 − d_i)(1 − m × s(date)), with m = 0.5 by default. The window strength s (0–1) comes from `config/seasonal/<species>.yaml`, per observer type (DESIGN §2.66).
 4. **Output:** observation records (§3.7), including the track (one point per 5 s).
 
@@ -174,8 +176,8 @@ Absence comes from two sources: **explicit absence records** (`present = false`;
   - y = 1 if any report falls in the cell, otherwise y = 0.
 
 - **Model:**
-  - Each cell c has hidden presence z_c. Its prior odds are logit ψ_c = β0 + Σ_k β_k × (share of land-cover class k in c). β is **learned**, not taken from the true table (§2.16 option 2).
-  - Each observer i has detection rate d_i and false-positive rate f_i: P(y=1 | z=1) = d_i × a and P(y=1 | z=0) = f_i × a.
+  - Each cell c has hidden presence z_c. Its prior odds are logit ψ_c = β0 + Σ_k β_k × (share of land-cover class k in c). β is **learned**, not taken from the true table (§2.16 option 2), except that open lawn starts at a 1% chance (DESIGN §2.192).
+  - Each observer i has detection rate d_i and false-positive rate f_i: P(y=1 | z=1) = d_i × a and P(y=1 | z=0) = f_i × g, with g = share of the cell's ground looked at (DESIGN §2.186).
   - Beta priors on d_i, f_i: nearly flat by default, robot included (§2.35), with a setting for a starting guess.
   - Constraint d_i > f_i (better than chance, §2.35).
 - **Inference (proposed, P6):** **variational Bayes**, a fast, deterministic approximation. In this model it gives a Beta posterior for every d_i and f_i directly, and the reward needs exactly those (reliability uncertainty, §2.11). It runs in seconds per day over ~1M cells with NumPy, warm-started from yesterday's result. A slower **Gibbs sampler** (a sampling method that's slower but more exact) on small areas serves as a correctness check.
@@ -244,62 +246,123 @@ A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs 
 
 ## 4. Default settings at a glance
 
+The one list of current defaults, rebuilt 2026-12-30 from SPEC and DESIGN. Every value is a setting. **G** = a guess (placeholder), not based on field data; **?** = not settled yet. "Also tested" = other values with their own seasons.
+
+**The area and the buckthorn**
+
+| Setting | Default | Also tested | Source |
+|---|---|---|---|
+| pilot area | Eden Prairie; the whole county is not in v1 | — | §2.70, §2.184 |
+| land that is surveyed | publicly owned, an editable list | — | §2.77, §2.106 |
+| large parcels | over 10 ha: split into ~4 ha sites | — | §2.97–98 |
+| map cell / smoothing block / truth | 30 m / 150 m / exact patch shapes | independent cells | §2.18, §2.39, §2.56 |
+| habitat cells with buckthorn | 20% G | 5, 10, 40% | §2.31, §2.190 |
+| clumping: patch distance from its cluster's centre | ~50 m G | 25, 100 m G | §2.39, §2.190 |
+| patch diameter | median 8 m, 90th percentile 35 m, cap 300 m G | — | §2.39 |
+| broad-scale infested areas | ~300 m G | — | §2.39 |
+| land cover wrong in the truth | 10% of polygons G | — | §2.47 |
+| open lawn | no patches start there; people and dogs don't search it | — | §2.191–192 |
+| harder-to-find patches | off | spread 1.0, 1.5 G | §2.151, §2.169 |
+| large patches easier to find | off | 0.85 (log-odds per ln of size) G | §2.175 |
+| look-alikes | off | — | §2.34 |
+
+**People, time and cost**
+
+| Setting | Default | Also tested | Source |
+|---|---|---|---|
+| organization / workers / out per day | the city / 8 / at most 4 G | — | §2.150, §2.153 |
+| certified drone pilots | 2 G | — | §2.164 |
+| season | Apr 1 – Nov 30, weekdays minus holidays (~167 days) | — | §2.21, §2.28 |
+| workday | 8 h including travel | — | §2.21 |
+| cost limit per season | 1,900 human-hours, machine costs included G | ~1,000, ~3,800 | §2.150, §2.155, §2.183 |
+| separate limit on staff hours | none | — | §2.183 |
+| survey limits | 2 days per worker, 80 crew hours per week G | 128 h | §2.154 |
+| hours schedule | even (~54 h a week) | saved for fall (80 h in fall, ~48 h otherwise) | §2.152, §2.154, §2.171 |
+| travel, up to M6 | straight line × 1.3 at 40 km/h G | — | §2.180 |
+| travel, from M6.5 | roads × 1.2, 10 min walk-in, walk if < 500 m G | — | §2.27, §2.33 |
+| weather, up to M6 | every workday usable | — | §2.180 |
+| weather limits for people, from M6.5 | daily high −5 to 35 °C, < 10 mm G | — | §2.170 |
+
+**Searching, people**
+
+| Setting | Default | Also tested | Source |
+|---|---|---|---|
+| sampling strategy | chosen by the planner from the presets in SPEC §4 | fixed transects (H-S) | §2.68, §2.86 |
+| lines / sight radius / speed | 20 m / 5 m / 0.5 m/s G | 10 m lines (a preset) | §2.30, §2.86 |
+| detection d, average person | 75% (range ~55–90%) G | — | §2.44 |
+| false reports f, average person | 3% per empty, fully looked-at cell (range ~0.6–7%) G | 1, 10% | §2.186 |
+| GPS error | 8 m G | — | §2.44, §2.139 |
+| good-visibility window | Oct 15 – Nov 30, rising from Oct 1; half of the misses removed G | 25%, 75% removed; spring window at half strength | §2.154, §2.167, §2.171 |
+
+**Robots**
+
+| Setting | Default | Also tested | Source |
+|---|---|---|---|
+| team conditions | humans / + drone / + dog / + both, at equal cost | — | §2.75–76 |
+| drones / dogs | 1 / 1 | — | §2.166 |
+| dog model | Unitree Go2 EDU Plus | — | §2.120 |
+| dog: d / f | 75% / 3% G | d 90%, lower f | §2.187 |
+| dog: speed / sight radius | 0.5 m/s / 3 m G | 1.0, 1.5 m/s | §2.87, §2.134 |
+| dog: time loss | 40% G | 0, 20, 60% | §2.187 |
+| dog: battery | 2 × 120 min, 10 min swap, 15 min setup and teardown | — | §2.121 |
+| dog: machine cost w_R | 0.5 human-hours per operating hour G | 0, 1, 2, 4 | §2.105, §2.123 |
+| dog: jobs | searching beside its escort, calibration; scouting off | scouting on | §2.179, §2.184 |
+| dog: weather limits | daily high 5–35 °C, < 1 mm | — | §2.126 |
+| drone: base detection | 80% × visibility from above G | visibility levels, to be chosen before M9 | §2.88 |
+| drone: visibility (leaf-on / leaf-off) | grassland 0.9 / 0.9; savanna 0.5 / 0.8; deciduous forest 0.1 / 0.6 G; other classes **?** | as above | §2.88 |
+| drone: false reports f | 3% per empty, fully seen cell G | 1, 10% | §2.195 |
+| drone: machine cost w_D | 0.1 human-hours per flight hour G | 0, 0.25 | §2.105, §2.195 |
+| drone: flying | 30 m high, 5 m/s, ~50 m wide view, 16 m lines, 500 m line of sight G | flight time, speed | §2.102 |
+| drone: battery | 6 × 25 min, 5 min swap, 10 min setup, 5 min teardown G | — | §2.102 |
+| drone: flags reach crews | next workday | same day | §2.187 |
+| drone: no flights over | federal and Three Rivers land; land not on the survey list; no-fly airspace | — | §2.78, §2.103, §2.106, §2.191 |
+| drone: weather limits | daily high 0–40 °C, < 1 mm, wind < 10 m/s G | without the wind rule | §2.170 |
+
+**Estimator and planner**
+
+| Setting | Default | Also tested | Source |
+|---|---|---|---|
+| error rates | one d and f per observer, unknown at the start (dog included) | one shared rate; assumed near-perfect; dog's rates known or wrongly known | §2.35, §2.158, §2.174 |
+| starting chance of buckthorn | learned per land-cover class; open lawn starts at 1% | — | §2.16, §2.192 |
+| smallest share of a cell that counts as searched | 10% | — | §2.52 |
+| planner | greedy, once per day, ~300 candidate sites | look-ahead (M10): 5 workdays, 20 candidate plans | §2.54, §2.60–62, §2.160 |
+| reward | priority-weighted map information + λ × reliability information, in bits | — | §2.11, §2.57 |
+| λ | 1 | 0, 10, 100 (comparing planners, M7) | §2.188, §2.196 |
+| dog visits used for calibration | chosen by the planner | 0, 25, 50% (H-SQ1c) | §2.188 |
+| robots' finds shown to | crews and planner | planner only; nobody until the season ends (H-T1m) | §2.177, §2.193 |
+
+**Scoring**
+
 | Setting | Default | Source |
 |---|---|---|
-| pilot area | Eden Prairie (`MUNIC_NM`), clip area a setting | §2.70 |
-| sampling strategy | chosen by the planner per site from a configured menu; v1 presets in SPEC §4 | §2.68, §2.86 |
-| team conditions | humans only / + drone / + robot dog / + drone + robot dog, compared at equal cost | §2.69, §2.75–76 |
-| candidate filter | publicly owned land only, an editable list | §2.77, §2.106 |
-| drone airspace | layer for Flying Cloud Airport (three levels: free / authorization delay / no-fly) | §2.78, §2.103 |
-| drone | placeholder values, all editable (DESIGN §2.88, §2.102) | §2.69, §2.88, §2.102 |
-| belief cell / truth | 30 m / vector patches | §2.18, §2.39 |
-| prevalence target | 20% of habitable 30 m cells | §2.31 |
-| patch diameter | lognormal, median 8 m, 90th pct 35 m, cap 300 m | §2.39 |
-| broad-scale field | ~300 m | §2.39 |
-| reclassified land cover (truth only) | 10% of polygons | proposed |
-| season | Apr 1–Nov 30, weekdays minus holidays (~167 days) | §2.21, §2.28 |
-| workday | 8 h including travel | §2.21 |
-| organizations / workers / out per day | 1 (the city) / 8 / at most 4 | §2.150, §2.153 |
-| drones / robot dogs | 1 / 1 (settings) | §2.166 |
-| certified drone pilots | 2 | §2.164 |
-| cost limit | 1,900 human-hours per season incl. machine costs; also ~1,000 and ~3,800 | §2.150, §2.155 |
-| survey limits | 2 days per worker per week; 80 h per week for the crew | §2.154 |
-| hours schedule | even (~54 h a week); compared with saved (80 h in fall / ~48 h otherwise) | §2.152, §2.154, §2.171 |
-| weather limits (daily high, precipitation, wind) | humans −5 to 35 °C, < 10 mm; drones 0 to 40 °C, < 1 mm, < 10 m/s; dog 5 to 35 °C, < 1 mm | §2.126, §2.170 |
-| harder-to-find patches | off; on: spread 1.0, also 1.5 | §2.151, §2.169 |
-| travel | osmnx × 1.2 + 10 min walk-in; walk if < 500 m | §2.27, §2.33 |
-| transect spacing / sight radius / survey speed | 20 m / 5 m / 0.5 m/s | §2.30, proposed |
-| robot | d 0.90, f 0.02, 2 × 90 min, 10 min swap, 15 min setup | §2.29 |
-| team rules | ≤ 2 robots per human, robot ≤ 500 m from its human, team within 1–2 km | §2.9 |
-| reward | priority-weighted map information + λ × reliability information (both in bits) | §2.11, §2.57 |
-| planner | look-ahead on; decides once per day; 20 candidate plans; horizon 5 workdays; greedy rollouts; no discount; simulation budget per day TBD in M10 | §2.60–62 |
-| good-visibility windows | on; fall Oct 15 – Nov 30 at full strength (rising from Oct 1), spring (Apr 20 – May 15 at half) off, on as an extra test; humans and dogs miss half as many patches at full strength (0.25 and 0.75 also tested); drones through the visibility table; f unchanged; shape known to the estimator | §2.63–66, §2.154, §2.159, §2.167, §2.171 |
-| spatial smoothing | infestation level per 150 m block, correlated with neighbours | §2.56 |
-| estimator prior on robot | none (flat) | §2.35 |
-| look-alikes | off | §2.34 |
+| main score | priority-weighted Brier score on public land | §2.104, §2.106 |
+| second score | the same with every cell counted equally | §2.194 |
+| smallest difference that matters | what people alone gain from 10% more hours | §2.110 |
+| worlds per comparison | 30; the final number after a trial of ~10 | §2.110, §2.181 |
+| seasons in total | about 2,200 G | §2.181, §2.190, §2.193 |
 
 ---
 
 ## 5. Build plan
 
-**Order decided 2026-12-29 (DESIGN §2.172): humans first, all the way to the SQ1 and SQ3 results, then the drone, then the dog. This table is a draft of that order, waiting for the user's approval (step D6).** Each milestone ends with something the user can look at. Pilot area first, whole county in M11.
+**Order decided (DESIGN §2.172, §2.184): humans first, all the way to the SQ1 and SQ3 results, then a simple dog, then the drone, then look-ahead planning.** The details of each step wait for the user's final look, after the table of default values. Each milestone ends with something the user can look at. Pilot area only; the whole county is not in v1.
 
 | # | Milestone | Done when |
 |---|---|---|
 | M0 | Environment: Python 3.12, `pyproject.toml`, test setup (P1) | tests run |
 | M0.5 | **Early estimator test** on made-up data: worker, cell, coverage, yes/no; no maps, roads or weather (DESIGN §2.173) | a plot of the error in d and f against overlap (two vs three observers per cell), number of workers, and detection that does or does not depend on patch size; the user decides whether to go on |
-| M1 | Map data for Eden Prairie: parcels, allowed land, land cover, grid, roads and travel times, past weather | a map of parcels + land cover + grid looks right; travel times look plausible; no names in any output (checked by a test) |
-| M2 | Classes for all objects and **all three agent types**, with their read/write rules, on one toy parcel | a test shows that the planner and estimator can't read the hidden truth |
-| M3 | World generator, incl. the harder-to-find-patches switch | the user looks at sample patch maps and judges sizes and clustering; the prevalence target is hit |
-| M4 | Field simulation with **humans only**, walking transects; records | a plotted day shows planned vs actual paths and reports; timing recorded |
-| M5 | Season loop with **known** error rates: random and simple greedy planner, cost limit, weekly hours, weather, metrics | a full season runs; map accuracy improves over the season |
-| M6 | Estimator with **unknown** error rates | recovery test: estimated d and f approach the truth as overlap grows, with and without harder-to-find patches (**first SQ1 result**) |
+| M1 | Map data for Eden Prairie: parcels, allowed land, land cover, grid; simple travel times (straight line × 1.3, DESIGN §2.180) | a map of parcels + land cover + grid looks right; travel times look plausible; no names in any output (checked by a test) |
+| M2 | Classes for all objects and the human worker; stubs with the shared interface for the drone and the dog, on one toy parcel; read/write rules from SPEC §3, checked in code only for the truth (DESIGN §2.182) | a test shows that the planner and estimator can't read the hidden truth |
+| M3 | World generator, incl. the harder-to-find-patches switch (the patch-size switch comes with the field simulation, M4) | the user looks at sample patch maps and judges sizes and clustering, also for the rarer, commoner, looser and tighter worlds (DESIGN §2.190); each prevalence target is hit |
+| M4 | Field simulation with **humans only**, walking transects that skip open lawn (DESIGN §2.192); records | a plotted day shows planned vs actual paths and reports; timing recorded |
+| M5 | Season loop with **known** error rates: random and simple greedy planner, cost limit, weekly hours, metrics; every workday usable | a full season runs; map accuracy improves over the season |
+| M6 | Estimator with **unknown** error rates | recovery test: estimated d and f approach the truth as overlap grows, with both mismatch switches off, with harder-to-find patches, and with detection that depends on patch size (DESIGN §2.175), plus "everything slightly wrong" (DESIGN §2.189) (**first SQ1 result**) |
+| M6.5 | **Roads and weather:** road travel times, past weather and weather limits (DESIGN §2.180) | travel times look plausible on a map; about 89% of weekdays April–November are usable for humans (DESIGN §2.170) |
 | M7 | Reliability-aware greedy planner (λ), baselines (perfect-detection, shared rate, current practice, random), experiment runner | planners compared, scored with the same estimator (**first SQ3 result**) |
-| M8 | **Drone:** Grid survey, flags, Hotspot-directed search, pilots, airspace | a plotted day shows a flight and the flag checks; humans vs humans + drone at equal cost (**first H-T1 result**) |
-| M9 | **Robot dog:** its strategies and roles, escorts, stuck events; Random exploration; all team rules | all four team conditions compared at equal cost; the replay test for "robots scan first" (**H-T1 and H-T1m**); supporting tests H-SQ1c, H-S, H-W |
+| M8 | **Simple robot dog:** transects beside its escort, parallel and calibration roles, one average time loss, own cost, battery and weather limits (DESIGN §2.184) | a plotted day shows dog and escort; humans vs humans + dog at equal cost (**first H-T1 result**); does the dog's overlap improve the human estimates (H-SQ1c) |
+| M9 | **Drone:** Grid survey, flags, Hotspot-directed search, pilots, airspace, owner's drone permission (DESIGN §2.191); Random exploration | a plotted day shows a flight and the flag checks; all four team conditions compared at equal cost (**H-T1**), also with buckthorn rarer, commoner, looser and tighter (DESIGN §2.190); the "robots scan first" test: the drone's observations used vs hidden until the season ends (DESIGN §2.177), also in the other buckthorn worlds, and the dog's in the usual world (DESIGN §2.193) (**H-T1m**); supporting tests H-S, H-W |
 | M10 | Look-ahead planner (§3.9 layer B): belief sampling + fast what-if update (§3.8), fast no-path field model, tree search | the fast update agrees with the full fit (tested); greedy vs look-ahead (H-LA), incl. λ = 0; planner time per day recorded |
-| M11 | Whole county | a full county season runs on the laptop in acceptable time |
-| later | SQ2 (historical organizations), spread and treatment, varying rates, look-alikes on, money, explicit availability, jurisdiction, organization-owned robots, pre-season robot test | — |
+| later | whole county, detailed dog rules (stuck events, escort distances, working alone), expert checks (DESIGN §2.185), SQ2 (historical organizations), spread and treatment, varying rates, look-alikes on, money, explicit availability, jurisdiction, organization-owned robots, pre-season robot test | — |
 
 **Tests throughout:**
 - unit tests per module;
@@ -310,7 +373,7 @@ A sweep runner reads `experiments/*.yaml` (e.g. λ × planner × seed) and runs 
 ---
 
 ## 6. Expected computing load (rough, unverified)
-- **Belief:** ~1.8M 30 m cells countywide, a few MB per array.
+- **Belief:** ~75,000 30 m cells for Eden Prairie (67 km²).
 - **Truth:** ~10⁵ patch polygons.
 - **Estimator:** seconds per day.
 - **Path mode:** for a day of 8 workers × ~6 h of walking, each step is checked against nearby patches through a spatial index. Probably seconds to a minute per day.
